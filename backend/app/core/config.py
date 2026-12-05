@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -33,7 +34,12 @@ def normalize_database_url(url: str) -> str:
         cleaned = cleaned.replace(f"&{token}", "")
         cleaned = cleaned.replace(f"?{token}&", "?")
         cleaned = cleaned.replace(f"?{token}", "")
-    if not is_local_database(cleaned) and "sslmode=" not in cleaned:
+    socket_host = parse_qs(urlsplit(cleaned).query).get("host", [""])[0]
+    if (
+        not socket_host.startswith("/")
+        and not is_local_database(cleaned)
+        and "sslmode=" not in cleaned
+    ):
         cleaned += "&sslmode=require" if "?" in cleaned else "?sslmode=require"
     return cleaned
 

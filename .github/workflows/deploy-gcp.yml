@@ -1,0 +1,90 @@
+name: Deploy backend to GCP
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: treelife-production-backend
+  cancel-in-progress: false
+env:
+  GCP_PROJECT_ID: treelife-516811
+  GCP_REGION: europe-west4
+  GCP_WORKLOAD_IDENTITY_PROVIDER: projects/209055996793/locations/global/workloadIdentityPools/treelife-github/providers/github
+  GCP_DEPLOY_SERVICE_ACCOUNT: treelife-deploy@treelife-516811.iam.gserviceaccount.com
+  CLOUD_SQL_INSTANCE: treelife-516811:europe-west4:treelife-db
+  UPLOAD_BUCKET: treelife-516811-uploads
+  DATABASE_SECRET_VERSION: '1'
+  MIGRATION_SECRET_VERSION: '1'
+  JWT_SECRET_VERSION: '1'
+  CORS_ORIGINS: https://treelife.ejolabs.com
+jobs:
+  deploy:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out the tested commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - name: Authenticate to Google Cloud using GitHub OIDC
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Build backend container in Cloud Build
+        id: build
+        run: bash scripts/deploy-gcp-backend.sh build
+      - name: Run Alembic migrations in Cloud Run
+        env:
+          PINNED_IMAGE: ${{ steps.build.outputs.image }}
+        run: bash scripts/deploy-gcp-backend.sh migrate
+      - name: Deploy API revision
+        id: deploy
+        env:
+          PINNED_IMAGE: ${{ steps.build.outputs.image }}
+        run: bash scripts/deploy-gcp-backend.sh deploy
+      - name: Obtain identity token for private API verification
+        id: verify_auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          token_format: id_token
+          id_token_audience: ${{ steps.deploy.outputs.url }}
+          create_credentials_file: false
+      - name: Verify API database and PostGIS health
+        env:
+          API_ID_TOKEN: ${{ steps.verify_auth.outputs.id_token }}
+          API_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          curl --fail-with-body --silent --show-error --retry 3 --max-time 60 \
+            -H "X-Serverless-Authorization: Bearer ${API_ID_TOKEN}" \
+            "${API_URL}/api/v1/health"
+      - name: Record deployment result
+        if: always()
+        env:
+          DEPLOY_RESULT: ${{ job.status }}
+          DEPLOY_IMAGE: ${{ steps.build.outputs.image }}
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          {
+            echo "### TreeLife GCP backend: ${DEPLOY_RESULT}"
+            echo "Commit: $(git rev-parse HEAD)"
+            echo "Image: ${DEPLOY_IMAGE}"
+            echo "API: ${DEPLOY_URL}"
+            echo 'Inspect the failed step above, then follow its Cloud Build or Cloud Run execution link.'
+          } >> "$GITHUB_STEP_SUMMARY"

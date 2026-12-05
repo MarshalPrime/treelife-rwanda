@@ -45,6 +45,8 @@ Coordinates are decimal degrees in WGS 84 (SRID 4326). The API stores latitude a
 
 See [docs/architecture.md](docs/architecture.md), [docs/data-model.md](docs/data-model.md), and [docs/api.md](docs/api.md).
 
+The researched Vercel-to-GCP proposal, including Firebase App Hosting at `treelife.ejolabs.com`, production blockers, infrastructure requirements, and cutover checks, is in [docs/gcp-migration-plan.md](docs/gcp-migration-plan.md). It is a plan, not a deployed configuration.
+
 ## Setup
 
 Requirements: Docker, Python 3.11, and Node.js 22 or newer. A local setup that was exercised for this repository used Python 3.11.0 and Node 25.
@@ -147,3 +149,7 @@ The application code is released under the MIT License. The decision is recorded
 ## Security
 
 Do not commit `.env`, real coordinates, or production database dumps. Report vulnerabilities through GitHub private vulnerability reporting for this repository. See [SECURITY.md](SECURITY.md).
+
+## GCP deployment
+
+See [deploy/gcp/README.md](deploy/gcp/README.md) for Cloud Run backend deployment, Secret Manager setup, GitHub federation, and Firebase App Hosting settings for project `treelife-516811`. Database migrations run as a separate job; API startup never seeds or migrates data.

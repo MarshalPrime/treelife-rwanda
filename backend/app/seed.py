@@ -756,9 +756,9 @@ def _sample_carbon(db, officer: User, admin: User) -> None:
         db.add(earlier)
 
 
-def seed(allow_production: bool = False) -> None:
+def seed() -> None:
     settings = get_settings()
-    if settings.is_production and not allow_production and not settings.seed_demo_data:
+    if settings.is_production:
         raise SystemExit("Refusing to seed demonstration data when APP_ENV=production.")
     db = SessionLocal()
     try:

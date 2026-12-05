@@ -1,0 +1,11 @@
+.env*
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+*.log
+profile-photos/
+carbon-documents/
+tests/
+.mypy_cache/

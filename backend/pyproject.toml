@@ -2,7 +2,7 @@
 name = "treelife-rwanda"
 version = "0.1.0"
 description = "API for TreeLife Rwanda urban and fruit tree registration."
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.11,<3.13"
 dependencies = [
     "fastapi>=0.115.6",
     "uvicorn[standard]>=0.34.0",
@@ -17,9 +17,6 @@ dependencies = [
     "httpx>=0.28.1",
     "python-multipart>=0.0.20",
 ]
-
-[tool.vercel]
-entrypoint = "app.main:app"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

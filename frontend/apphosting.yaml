@@ -1,0 +1,9 @@
+# Firebase Console: project treelife-516811, region europe-west4, app root frontend/.
+# Set NEXT_PUBLIC_API_URL in App Hosting environment settings to the deployed
+# Cloud Run HTTPS origin BEFORE rollout. It is a public build-time variable.
+runConfig:
+  cpu: 1
+  memoryMiB: 512
+  minInstances: 0
+  maxInstances: 3
+  concurrency: 40

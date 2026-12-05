@@ -46,3 +46,6 @@ backend/carbon-documents/
 
 # Logs
 *.log
+
+# Short-lived Google GitHub Actions credentials
+gha-creds-*.json

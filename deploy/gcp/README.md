@@ -1,0 +1,176 @@
+# Deploy TreeLife to treelife-516811
+
+Repository preparation is implemented. Initial cloud provisioning has started;
+see [live deployment status](STATUS.md). GitHub settings and manual data imports
+remain separate steps.
+Use `europe-west4` throughout. Run the commands from an authenticated Cloud Shell
+checkout of this repository, or a terminal with Google Cloud CLI installed.
+
+## 1. Provision the foundation
+
+```bash
+gcloud config set project treelife-516811
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com sqladmin.googleapis.com secretmanager.googleapis.com storage.googleapis.com iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com
+gcloud artifacts repositories create treelife --repository-format=docker --location=europe-west4
+gcloud iam service-accounts create treelife-api
+gcloud iam service-accounts create treelife-migrate
+gcloud storage buckets create gs://treelife-516811-uploads --location=europe-west4 --uniform-bucket-level-access --public-access-prevention
+```
+
+These are one-time creation commands. If a resource already exists, inspect and
+reuse it rather than deleting it. Create a Cloud SQL PostgreSQL instance in
+`europe-west4` after reviewing the displayed cost. Match its major version to the
+source data (local development uses PostgreSQL 16). Enable backups, PITR and
+deletion protection. Record its instance connection name. The deployment uses
+Cloud Run's managed Cloud SQL socket integration, without authorized public
+PostgreSQL networks. Private-only instances need separately configured VPC egress.
+
+Create database `treelife`, a schema-owner/migration SQL user and a separate runtime
+SQL user. Install PostGIS using an authorized DB administrator. The migration user
+owns application objects; grant the runtime user CONNECT, schema USAGE, table
+SELECT/INSERT/UPDATE/DELETE and sequence USAGE/SELECT, including default privileges
+for future objects created by the migration user. Runtime must not own the schema.
+
+Grant Cloud SQL Client to both service accounts. Grant Storage Object User on the
+uploads bucket only to `treelife-api`. Enable uniform access/public access prevention;
+do not make uploaded documents public.
+
+## 2. Add secrets manually
+
+Create these Secret Manager secrets and record each numeric version:
+
+| Secret name | Value |
+| --- | --- |
+| `treelife-database-url` | Runtime user SQLAlchemy URL |
+| `treelife-migration-database-url` | Migration user SQLAlchemy URL |
+| `treelife-jwt-key` | Strong signing key, at least 32 characters |
+| `treelife-gemini-key` | Optional Gemini Developer API key |
+
+Socket URL shape (URL-encode special characters in username/password):
+
+```text
+postgresql+psycopg://USER:PASSWORD@/treelife?host=/cloudsql/treelife-516811:europe-west4:INSTANCE
+```
+
+Grant Secret Accessor on the runtime DB/JWT/optional Gemini secrets to the API
+service account; grant access to only the migration DB secret to the migration
+service account. Do not copy secret values into GitHub variables or source files.
+
+## 3. First backend deployment
+
+From the repository root, set nonsecret parameters:
+
+```bash
+export CLOUD_SQL_INSTANCE=treelife-516811:europe-west4:YOUR_INSTANCE
+export UPLOAD_BUCKET=treelife-516811-uploads
+export DATABASE_SECRET_VERSION=1
+export MIGRATION_SECRET_VERSION=1
+export JWT_SECRET_VERSION=1
+# Optional, when the corresponding secret and available model are configured:
+# export GEMINI_SECRET_VERSION=1
+# export CHAT_MODEL=YOUR_VERIFIED_MODEL_ID
+bash scripts/deploy-gcp-backend.sh
+```
+
+Replace versions with the actual versions created. The deploying identity needs
+Cloud Build submission/read permissions, permission to use the configured build
+identity, Cloud Run service/job administration and job execution, Artifact Registry
+read access, and Service Account User on the runtime/migration identities. The
+script uses the dedicated `treelife-build` account, which needs Artifact Registry
+Writer on the repository and Storage Object User plus Storage Legacy Bucket Reader
+on the project build-source/log bucket. The caller also needs permission to use
+this build identity.
+
+The script builds one image, resolves its digest, runs a serialized Alembic job
+with no retries, then deploys that digest to the API and leaves database/PostGIS health verification to the workflow. It preserves the existing invocation policy; browser access is a separate decision.
+Migrations must remain compatible with the currently running API. Back up before
+upgrades. A failed migration prevents API promotion, but does not automatically
+undo earlier SQL statements or reverse schema changes.
+
+Uploads are mounted privately at `/mnt/uploads` using Cloud Storage FUSE:
+`profiles/` contains profile photos and `carbon/` contains documents/measurement
+photos. This preserves current Path/FileResponse behavior without ephemeral local
+storage. GCS mounts are not fully POSIX: verify listing/cache freshness, concurrent
+replacement/deletion and reads across two instances. Concurrent updates to the
+same photo are not transactional with SQL; this remains a limitation. An explicit
+object-storage adapter is a future improvement. Copy existing uploaded bytes to
+the matching prefixes manually and verify files referenced by SQL rows.
+
+## 4. GitHub backend deployments
+
+The GCP connection is configured with Workload Identity Federation:
+
+- Pool/provider: `projects/209055996793/locations/global/workloadIdentityPools/treelife-github/providers/github`
+- Deployment identity: `treelife-deploy@treelife-516811.iam.gserviceaccount.com`
+- Trust is restricted to immutable repository ID `1433745152`, owner ID `96352829`,
+  branch `main`, and `.github/workflows/deploy-gcp.yml` on that branch.
+- Cloud Run modification rights apply only to `treelife-api` and `treelife-migrate`.
+  The identity can submit builds and use the three dedicated runtime/build accounts.
+  It has no project-wide Cloud Run administration grant and no downloaded key.
+
+Nonsecret project/resource names and secret version numbers are checked into
+`.github/workflows/deploy-gcp.yml`. Secret values remain solely in Secret Manager;
+no GitHub environment variables or secrets need to be entered for the initial
+backend workflow. The `production` environment can be given approval rules later
+by a repository administrator.
+
+Pushes to main run CI. A successful CI run from a main-branch push triggers separate
+build, migration, API deployment, and authenticated database/PostGIS health-check
+steps in **Deploy backend to GCP**. GitHub Actions also offers a manual retry on
+main. Every run records the tested commit, immutable image digest and API URL in
+its job summary. Build and migration logs include links to their GCP executions.
+
+`git.deploymentEnabled=false` in root/frontend/backend `vercel.json` disables
+Vercel automatic Git deployments for those project roots, without deleting the
+existing deployed site or changing DNS. If a Vercel project uses a custom config
+path, its dashboard setting must be checked separately.
+
+Deployment deliberately preserves Cloud Run's existing invocation policy. It does
+not change organization policy or disable the Google invoker IAM check. The health
+check authenticates through the GitHub identity, so it works while browser access
+is awaiting the separate public-access decision.
+
+## 5. Firebase frontend via GitHub
+
+In App Hosting select:
+
+- Existing project: `treelife-516811`
+- Primary region: `europe-west4`
+- Repository: `MarshalPrime/treelife-rwanda`
+- App root: `frontend`
+- Live branch: `main` (use a controlled branch during migration if preferred)
+- Node runtime: 22
+- Public environment variable: `NEXT_PUBLIC_API_URL` = the HTTPS origin printed by
+  backend deployment, without a trailing slash or `/api/v1`; available at BUILD and RUNTIME
+
+`frontend/apphosting.yaml` provides scaling limits. Backend credentials do not
+belong in App Hosting. Add the generated Firebase frontend origin to API CORS until
+the custom domain is live. Rebuild whenever the public API origin changes. Keep
+automatic frontend rollouts disabled during initial backend/schema changes, then
+release only after CI and the compatible backend deployment succeed. Native App
+Hosting GitHub rollouts do not inherently wait for the separate API workflow.
+
+Attach `treelife.ejolabs.com` and follow Firebase's exact DNS instructions only after
+API and frontend acceptance. Do not guess routing records.
+
+## 6. Data and acceptance
+
+Import the database manually with a tested schema/data strategy: do not restore a
+full schema on top of tables already created by Alembic. Restore into an empty
+isolated DB, verify its Alembic revision, then apply remaining migrations, or use a
+carefully matched data-only import. Keep UUIDs, relationships, password hashes,
+client_request_id values and file/object names intact. Demo seed is never automatic
+and now refuses APP_ENV=production, even if SEED_DEMO_DATA is true. Import demo data
+manually if desired; no synthetic or default-admin accounts are created on startup.
+
+Verify `/healthz`, `/api/v1/health`, each role's access, create/edit, uploads and
+cross-instance reads, dashboard SSE/reconnection, maps and assistant. Verify
+forbidden file access and restarting/scaling the API. Review logs and billing.
+Full data/rollback checklist: [migration plan](../../docs/gcp-migration-plan.md).
+
+Official references:
+
+- [Cloud Storage mounts](https://docs.cloud.google.com/run/docs/configuring/services/cloud-storage-volume-mounts)
+- [Cloud Run migration jobs](https://docs.cloud.google.com/run/docs/create-jobs)
+- [GitHub federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)
+- [App Hosting configuration](https://firebase.google.com/docs/app-hosting/configure)

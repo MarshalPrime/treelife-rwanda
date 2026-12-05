@@ -26,12 +26,6 @@ Coordinates use WGS 84 (EPSG:4326). Latitude is north-south. Longitude is east-w
 """
 
 
-def prepare_hosted_database() -> None:
-    from app.db.bootstrap import ensure_hosted_database
-
-    ensure_hosted_database()
-
-
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     settings = get_settings()
@@ -39,13 +33,6 @@ async def lifespan(_: FastAPI):
         settings.secret_key.startswith("dev-only") or len(settings.secret_key) < 32
     ):
         raise RuntimeError("Set a SECRET_KEY of at least 32 characters before production use.")
-    if settings.uses_hosted_database:
-        try:
-            prepare_hosted_database()
-        except Exception:
-            import traceback
-
-            traceback.print_exc()
     yield
 
 
@@ -108,6 +95,10 @@ def create_app() -> FastAPI:
             status_code=422,
             content={"detail": "Validation failed", "errors": errors},
         )
+
+    @app.get("/healthz", include_in_schema=False)
+    def liveness() -> dict:
+        return {"status": "ok"}
 
     @app.get("/", include_in_schema=False)
     def root() -> dict:
