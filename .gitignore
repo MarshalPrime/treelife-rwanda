@@ -49,3 +49,7 @@ backend/carbon-documents/
 
 # Short-lived Google GitHub Actions credentials
 gha-creds-*.json
+
+# Firebase CLI local caches and debug logs
+.firebase/
+firebase-debug*.log

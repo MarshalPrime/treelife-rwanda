@@ -1,4 +1,4 @@
-name: Deploy backend to GCP
+name: Deploy TreeLife to GCP
 on:
   workflow_run:
     workflows: [CI]
@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: treelife-production-backend
+  group: treelife-production
   cancel-in-progress: false
 env:
   GCP_PROJECT_ID: treelife-516811
@@ -21,6 +21,8 @@ env:
   MIGRATION_SECRET_VERSION: '1'
   JWT_SECRET_VERSION: '1'
   CORS_ORIGINS: https://treelife.ejolabs.com
+  FRONTEND_URL: https://treelife-web--treelife-516811.europe-west4.hosted.app
+  GOOGLE_CLOUD_QUOTA_PROJECT: treelife-516811
 jobs:
   deploy:
     if: >-
@@ -74,6 +76,23 @@ jobs:
           curl --fail-with-body --silent --show-error --retry 3 --max-time 60 \
             -H "X-Serverless-Authorization: Bearer ${API_ID_TOKEN}" \
             "${API_URL}/api/v1/health"
+      - name: Set up Node.js for Firebase CLI
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned Firebase CLI
+        run: npm install --global --no-audit --no-fund firebase-tools@15.38.1
+      - name: Deploy frontend source to Firebase App Hosting
+        run: firebase deploy --only apphosting:treelife-web --project "$GCP_PROJECT_ID" --non-interactive
+      - name: Verify frontend and private backend proxy
+        run: |
+          curl --fail-with-body --silent --show-error --retry 5 --retry-all-errors --retry-delay 10 --max-time 60 \
+            "$FRONTEND_URL/" -o /tmp/treelife-home.html
+          curl --fail-with-body --silent --show-error --retry 3 --max-time 60 \
+            "$FRONTEND_URL/api/v1/health"
+          status=$(curl --silent --show-error --max-time 60 -o /tmp/treelife-auth-check.json -w '%{http_code}' \
+            "$FRONTEND_URL/api/v1/trees")
+          test "$status" = 401
       - name: Record deployment result
         if: always()
         env:
@@ -82,9 +101,10 @@ jobs:
           DEPLOY_URL: ${{ steps.deploy.outputs.url }}
         run: |
           {
-            echo "### TreeLife GCP backend: ${DEPLOY_RESULT}"
+            echo "### TreeLife GCP release: ${DEPLOY_RESULT}"
             echo "Commit: $(git rev-parse HEAD)"
             echo "Image: ${DEPLOY_IMAGE}"
             echo "API: ${DEPLOY_URL}"
+            echo "Frontend: ${FRONTEND_URL}"
             echo 'Inspect the failed step above, then follow its Cloud Build or Cloud Run execution link.'
           } >> "$GITHUB_STEP_SUMMARY"

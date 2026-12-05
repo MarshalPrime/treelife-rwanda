@@ -71,3 +71,13 @@ mount passed a write/read/delete check in execution `treelife-image-check-v4htp`
 
 Cloud SQL is billable while provisioned. The small single-zone instance is an
 initial pilot configuration, not an HA production availability commitment.
+
+## Firebase frontend workflow preparation
+
+App Hosting target `treelife-web` is created in `europe-west4` without a native
+GitHub connection. URL: `https://treelife-web--treelife-516811.europe-west4.hosted.app`.
+The GitHub workflow now includes frontend source deployment and verification;
+first rollout verification is in progress. The server proxy authenticates to the
+private backend with the frontend compute identity, so public API invocation is
+not required for this frontend. Database values and Google identity tokens remain
+on the server. DNS and data imports remain manual.

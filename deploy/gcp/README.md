@@ -116,7 +116,7 @@ by a repository administrator.
 
 Pushes to main run CI. A successful CI run from a main-branch push triggers separate
 build, migration, API deployment, and authenticated database/PostGIS health-check
-steps in **Deploy backend to GCP**. GitHub Actions also offers a manual retry on
+steps in **Deploy TreeLife to GCP**. GitHub Actions also offers a manual retry on
 main. Every run records the tested commit, immutable image digest and API URL in
 its job summary. Build and migration logs include links to their GCP executions.
 
@@ -130,28 +130,45 @@ not change organization policy or disable the Google invoker IAM check. The heal
 check authenticates through the GitHub identity, so it works while browser access
 is awaiting the separate public-access decision.
 
-## 5. Firebase frontend via GitHub
+## 5. Firebase frontend from GitHub Actions
 
-In App Hosting select:
+App Hosting target `treelife-web` is created in `europe-west4` without a native
+GitHub repository link. The existing GCP workflow deploys source with pinned
+Firebase CLI `15.38.1` after CI, backend rollout and authenticated backend health
+checks. `firebase.json` selects app root `frontend`, always deploys from source,
+and excludes backend files, local environment files and temporary credentials.
 
-- Existing project: `treelife-516811`
-- Primary region: `europe-west4`
-- Repository: `MarshalPrime/treelife-rwanda`
-- App root: `frontend`
-- Live branch: `main` (use a controlled branch during migration if preferred)
-- Node runtime: 22
-- Public environment variable: `NEXT_PUBLIC_API_URL` = the HTTPS origin printed by
-  backend deployment, without a trailing slash or `/api/v1`; available at BUILD and RUNTIME
+Frontend URL: `https://treelife-web--treelife-516811.europe-west4.hosted.app`.
 
-`frontend/apphosting.yaml` provides scaling limits. Backend credentials do not
-belong in App Hosting. Add the generated Firebase frontend origin to API CORS until
-the custom domain is live. Rebuild whenever the public API origin changes. Keep
-automatic frontend rollouts disabled during initial backend/schema changes, then
-release only after CI and the compatible backend deployment succeed. Native App
-Hosting GitHub rollouts do not inherently wait for the separate API workflow.
+`frontend/apphosting.yaml` sets:
 
-Attach `treelife.ejolabs.com` and follow Firebase's exact DNS instructions only after
-API and frontend acceptance. Do not guess routing records.
+- `NEXT_PUBLIC_API_URL` to an empty string at build/runtime, so browser API calls
+  stay on the frontend origin.
+- `BACKEND_API_URL` to `https://treelife-api-209055996793.europe-west4.run.app`,
+  available only to server runtime code.
+
+The Next.js `/api/v1/[...path]` route obtains a Google ID token from its runtime
+identity and calls the private API with `X-Serverless-Authorization`. It forwards
+TreeLife's bearer token separately, and streams file/SSE responses. Tokens are not
+returned to the browser. The frontend compute identity has Cloud Run Invoker only
+on the TreeLife API. TreeLife's normal login and role checks still apply.
+
+This setup works with the existing Cloud Run invocation policy. It does not need
+public API access or a browser CORS exception for Firebase's generated domain.
+Do not override `NEXT_PUBLIC_API_URL` in the Firebase console with the direct API
+origin: doing so bypasses the proxy and results in Google IAM 403 responses.
+
+The deployment identity has App Hosting Viewer plus a custom rollout role whose
+IAM condition limits writes to `treelife-web` resources. Source upload access is
+limited to the private Firebase source bucket. No static Google service-account
+key or Firebase CI token is stored in GitHub.
+
+Verify the frontend home page, `/api/v1/health`, and a 401 response from
+`/api/v1/trees` without a TreeLife login. Full end-user testing requires your
+manual database import or intentionally provisioned users.
+
+After the generated URL is verified, attach `treelife.ejolabs.com` in Firebase and
+apply its exact DNS instructions. DNS has not been changed by this workflow.
 
 ## 6. Data and acceptance
 

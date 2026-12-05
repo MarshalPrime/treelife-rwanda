@@ -1,9 +1,19 @@
-# Firebase Console: project treelife-516811, region europe-west4, app root frontend/.
-# Set NEXT_PUBLIC_API_URL in App Hosting environment settings to the deployed
-# Cloud Run HTTPS origin BEFORE rollout. It is a public build-time variable.
+# Source uploads are deployed by GitHub Actions to treelife-web in europe-west4.
+# Google credentials come from the runtime identity; no static secret is needed.
 runConfig:
   cpu: 1
   memoryMiB: 512
   minInstances: 0
   maxInstances: 3
   concurrency: 40
+env:
+  # Browser calls stay on the Firebase origin and use the authenticated server proxy.
+  - variable: NEXT_PUBLIC_API_URL
+    value: ""
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: BACKEND_API_URL
+    value: https://treelife-api-209055996793.europe-west4.run.app
+    availability:
+      - RUNTIME

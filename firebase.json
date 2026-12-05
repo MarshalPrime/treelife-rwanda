@@ -1,0 +1,27 @@
+{
+  "apphosting": [
+    {
+      "backendId": "treelife-web",
+      "rootDir": "frontend",
+      "alwaysDeployFromSource": true,
+      "ignore": [
+        "node_modules",
+        ".git",
+        ".env*",
+        "**/.env*",
+        "gha-creds-*.json",
+        "**/node_modules/**",
+        "**/.next/**",
+        "backend/**",
+        "docs/**",
+        "database/**",
+        "tests/**",
+        "deploy/**",
+        ".github/**",
+        "scripts/**",
+        "firebase-debug.log",
+        "firebase-debug.*.log"
+      ]
+    }
+  ]
+}

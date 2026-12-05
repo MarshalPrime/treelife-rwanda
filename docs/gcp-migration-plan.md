@@ -8,6 +8,11 @@ Target administrator: `bosco.kalinijabo@ejolabs.com`. Production frontend: `http
 
 Repository preparation has started: API startup/request migrations and destructive bootstrap were removed; production demo seeding is blocked; Cloud Run build/migration/deployment automation, a private GCS upload mount, GitHub OIDC workflow, and Firebase App Hosting configuration were added. See [deployment instructions](../deploy/gcp/README.md). The inventory and requirement tables below describe the pre-migration baseline; cloud provisioning, secret values, data imports, GitHub identity binding, and live acceptance are still pending.
 
+Firebase frontend deployment is now configured through GitHub Actions source
+uploads to `treelife-web`. A Next.js server proxy authenticates to the private
+Cloud Run API; the historical direct-browser API recommendation below is superseded
+by that implementation. See the deployment instructions for current settings.
+
 ## Recommendation
 
 Use **Firebase App Hosting for Next.js**, **Cloud Run for FastAPI**, **Cloud SQL for PostgreSQL with PostGIS**, **Cloud Storage for uploaded files**, and **Secret Manager for server secrets**. Keep the existing relational data model and application roles. Hosting on Firebase does not require adopting Firestore or Firebase Authentication.
