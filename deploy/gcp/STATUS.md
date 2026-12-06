@@ -6,8 +6,8 @@ Region: `europe-west4`. Administrator: `bosco.kalinijabo@ejolabs.com`.
 ## Deployed
 
 - API: `https://treelife-api-209055996793.europe-west4.run.app`
-- Ready revision: `treelife-api-00001-558`
-- Image: `europe-west4-docker.pkg.dev/treelife-516811/treelife/api@sha256:35adf587d50d4e30641de0b11c58a80f4047eadb0afb14ad4e8e9cd0de7a51f9`
+- Initial manual revision: `treelife-api-00001-558`
+- Initial manual image: `europe-west4-docker.pkg.dev/treelife-516811/treelife/api@sha256:35adf587d50d4e30641de0b11c58a80f4047eadb0afb14ad4e8e9cd0de7a51f9`
 - Build: `4b4e5482-7620-4c24-b25f-0cc7cdcd06a3`
 - Private uploads bucket: `gs://treelife-516811-uploads`; mounted at `/mnt/uploads`
 - Cloud SQL: `treelife-db`, PostgreSQL 16, Enterprise, db-f1-micro, single-zone,
@@ -81,3 +81,16 @@ first rollout verification is in progress. The server proxy authenticates to the
 private backend with the frontend compute identity, so public API invocation is
 not required for this frontend. Database values and Google identity tokens remain
 on the server. DNS and data imports remain manual.
+
+## Approved Firebase rollout access
+
+On 6 December 2026, the user explicitly approved granting `treelife-deploy` the
+project-scoped custom role `treelifeFrontendRollouts` in `treelife-516811`. It has
+only build creation, rollout creation, and traffic update permissions for App
+Hosting. The backend-name-scoped IAM condition did not permit build creation.
+The role is now applied and release run `47679341305` has been retried.
+
+The quota-project override was removed from the GitHub workflow because it
+interfered with federation before service-account impersonation. The corrected
+backend build, migration, rollout, and authenticated health checks succeeded.
+Software commit for the frontend rollout is `62e37d0283ae2e6fa69c87fe174a9856c8451c44`.

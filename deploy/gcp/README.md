@@ -158,10 +158,14 @@ public API access or a browser CORS exception for Firebase's generated domain.
 Do not override `NEXT_PUBLIC_API_URL` in the Firebase console with the direct API
 origin: doing so bypasses the proxy and results in Google IAM 403 responses.
 
-The deployment identity has App Hosting Viewer plus a custom rollout role whose
-IAM condition limits writes to `treelife-web` resources. Source upload access is
-limited to the private Firebase source bucket. No static Google service-account
-key or Firebase CI token is stored in GitHub.
+The deployment identity has App Hosting Viewer plus the explicitly approved
+project-scoped `treelifeFrontendRollouts` custom role. Its only write permissions
+are `firebaseapphosting.builds.create`, `firebaseapphosting.rollouts.create`, and
+`firebaseapphosting.traffic.update`. These apply to all App Hosting targets in this
+project; currently only `treelife-web` exists. A backend-name condition was tested
+and denied build creation. GitHub federation remains restricted to this repository
+and main deployment workflow. Source upload access is limited to the private
+Firebase source bucket. No static Google key or Firebase CI token is stored in GitHub.
 
 Verify the frontend home page, `/api/v1/health`, and a 401 response from
 `/api/v1/trees` without a TreeLife login. Full end-user testing requires your
