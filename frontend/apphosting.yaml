@@ -9,7 +9,7 @@ runConfig:
 env:
   # Browser calls stay on the Firebase origin and use the authenticated server proxy.
   - variable: NEXT_PUBLIC_API_URL
-    value: ""
+    value: "/"
     availability:
       - BUILD
       - RUNTIME

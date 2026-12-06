@@ -92,7 +92,7 @@ Copy `.env.example` to `.env` if you need to override the defaults. The checked-
 | `POSTGRES_HOST_PORT` | Host port published for the local PostGIS container (default `5433`) |
 | `CORS_ORIGINS` | Allowed browser origins |
 | `SEED_DEMO_DATA` | When `true`, the API container loads synthetic records |
-| `NEXT_PUBLIC_API_URL` | API origin locally; empty on Firebase to use the same-origin server proxy |
+| `NEXT_PUBLIC_API_URL` | API origin locally; `/` on Firebase to use the same-origin server proxy |
 | `BACKEND_API_URL` | Server-only Cloud Run origin for the Firebase proxy; Google runtime identity authenticates the connection |
 
 Development sign-in, once the seed has loaded:

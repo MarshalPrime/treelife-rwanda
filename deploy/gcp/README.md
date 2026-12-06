@@ -142,7 +142,7 @@ Frontend URL: `https://treelife-web--treelife-516811.europe-west4.hosted.app`.
 
 `frontend/apphosting.yaml` sets:
 
-- `NEXT_PUBLIC_API_URL` to an empty string at build/runtime, so browser API calls
+- `NEXT_PUBLIC_API_URL` to `/` at build/runtime, so browser API calls
   stay on the frontend origin.
 - `BACKEND_API_URL` to `https://treelife-api-209055996793.europe-west4.run.app`,
   available only to server runtime code.

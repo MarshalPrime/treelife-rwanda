@@ -1,4 +1,4 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+import { API_URL } from "@/lib/api-base";
 const TOKEN_KEY = "treelife.token";
 
 function readToken(): string | null {
