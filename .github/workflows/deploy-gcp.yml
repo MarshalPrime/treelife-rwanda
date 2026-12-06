@@ -22,7 +22,6 @@ env:
   JWT_SECRET_VERSION: '1'
   CORS_ORIGINS: https://treelife.ejolabs.com
   FRONTEND_URL: https://treelife-web--treelife-516811.europe-west4.hosted.app
-  GOOGLE_CLOUD_QUOTA_PROJECT: treelife-516811
 jobs:
   deploy:
     if: >-
