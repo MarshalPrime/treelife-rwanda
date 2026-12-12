@@ -21,7 +21,7 @@ env:
   MIGRATION_SECRET_VERSION: '1'
   JWT_SECRET_VERSION: '1'
   CORS_ORIGINS: https://treelife.ejolabs.com
-  FRONTEND_URL: https://treelife-web--treelife-516811.europe-west4.hosted.app
+  FRONTEND_URL: https://treelife.ejolabs.com
 jobs:
   deploy:
     if: >-

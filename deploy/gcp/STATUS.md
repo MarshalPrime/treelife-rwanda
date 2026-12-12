@@ -27,8 +27,12 @@ caching.
 
 ## Remaining work
 
-- Attach `treelife.ejolabs.com` in Firebase and apply the exact DNS records it
-  provides. Custom-domain DNS has not been changed.
+- Complete `treelife.ejolabs.com` setup using [the cutover checklist](CUSTOM-DOMAIN.md).
+  On 12 December 2026 the Firebase Add custom domain form was submitted and
+  displayed “preparing setup instructions.” Registration completion, DNS records,
+  and TLS have not yet been verified. DNS is managed in Squarespace; no DNS
+  changes were made in this session. The prepared GitHub workflow now targets
+  the custom URL; activate and verify the domain before deploying that change.
 - Import the intended data/files and provision the intended user/admin accounts.
   The agent did not seed demo data; manual imports have not been verified.
 - Configure the optional assistant separately with an approved provider key/model.

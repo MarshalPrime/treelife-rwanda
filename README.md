@@ -45,7 +45,7 @@ Coordinates are decimal degrees in WGS 84 (SRID 4326). The API stores latitude a
 
 See [docs/architecture.md](docs/architecture.md), [docs/data-model.md](docs/data-model.md), and [docs/api.md](docs/api.md).
 
-The researched Vercel-to-GCP proposal, including Firebase App Hosting at `treelife.ejolabs.com`, production blockers, infrastructure requirements, and cutover checks, is in [docs/gcp-migration-plan.md](docs/gcp-migration-plan.md). It is a plan, not a deployed configuration.
+The public address is being configured as [treelife.ejolabs.com](https://treelife.ejolabs.com); DNS and HTTPS activation are pending. See the [current deployment status](deploy/gcp/STATUS.md) and [domain cutover](deploy/gcp/CUSTOM-DOMAIN.md). The original migration proposal is in [docs/gcp-migration-plan.md](docs/gcp-migration-plan.md).
 
 ## Setup
 

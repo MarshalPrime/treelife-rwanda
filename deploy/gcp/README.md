@@ -138,7 +138,9 @@ Firebase CLI `15.38.1` after CI, backend rollout and authenticated backend healt
 checks. `firebase.json` selects app root `frontend`, always deploys from source,
 and excludes backend files, local environment files and temporary credentials.
 
-Frontend URL: `https://treelife-web--treelife-516811.europe-west4.hosted.app`.
+Public frontend URL: `https://treelife.ejolabs.com` (DNS/TLS activation pending;
+see [domain cutover](CUSTOM-DOMAIN.md)). The generated Firebase URL remains
+`https://treelife-web--treelife-516811.europe-west4.hosted.app` for diagnostics.
 
 `frontend/apphosting.yaml` sets:
 
@@ -171,8 +173,8 @@ Verify the frontend home page, `/api/v1/health`, and a 401 response from
 `/api/v1/trees` without a TreeLife login. Full end-user testing requires your
 manual database import or intentionally provisioned users.
 
-After the generated URL is verified, attach `treelife.ejolabs.com` in Firebase and
-apply its exact DNS instructions. DNS has not been changed by this workflow.
+Complete the [domain cutover](CUSTOM-DOMAIN.md) before deploying the workflow
+change that verifies `treelife.ejolabs.com`. DNS has not been changed by this workflow.
 
 ## 6. Data and acceptance
 
