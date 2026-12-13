@@ -16,6 +16,7 @@ dependencies = [
     "bcrypt>=4.2.1",
     "httpx>=0.28.1",
     "python-multipart>=0.0.20",
+    "google-cloud-storage>=3.0,<4.0",
 ]
 
 [tool.pytest.ini_options]

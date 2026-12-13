@@ -760,6 +760,15 @@ def seed() -> None:
     settings = get_settings()
     if settings.is_production:
         raise SystemExit("Refusing to seed demonstration data when APP_ENV=production.")
+    if not all(
+        [
+            settings.demo_admin_password,
+            settings.demo_officer_password,
+            settings.demo_viewer_password,
+            settings.demo_farmer_password,
+        ]
+    ):
+        raise SystemExit("Set all four DEMO_*_PASSWORD values before seeding local demo accounts.")
     db = SessionLocal()
     try:
         apply_species_catalogue(db)

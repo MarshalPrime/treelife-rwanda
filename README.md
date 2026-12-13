@@ -57,7 +57,8 @@ docker compose up -d db
 python3 -m venv backend/.venv
 backend/.venv/bin/pip install -r backend/requirements-dev.txt
 cd backend && .venv/bin/alembic upgrade head && .venv/bin/python -m app.seed
-.venv/bin/uvicorn app.main:app --reload --port 8000
+
+.venv/bin/uvicorn app.main:app --reload
 ```
 
 `.env.example` is the shared environment file. Copy it to `.env` on each machine. Do not commit `.env`. `backend/requirements-dev.txt` installs the API, including `backend/requirements.txt`. `frontend/package-lock.json` pins the web libraries.
@@ -76,13 +77,38 @@ Open `http://localhost:3000`. The API documentation is at `http://localhost:8000
 
 The Compose database is published on `localhost:5433` by default so it does not collide with another PostgreSQL service already using `5432`. To use another host port, change both `POSTGRES_HOST_PORT` and the port in `DATABASE_URL` in `.env`. Services inside Compose still connect to `db:5432`.
 
-The web service is published on `localhost:3000` by default. If another local process uses that port, set `WEB_HOST_PORT` and `CORS_ORIGINS` in `.env` (for example, `WEB_HOST_PORT=3100` and `CORS_ORIGINS=http://localhost:3100`) and open that port instead.
+Routing has two settings in the root `.env`:
+
+```dotenv
+NEXT_PUBLIC_API_URL=http://127.0.0.1:8000
+CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+```
+
+The frontend calls `NEXT_PUBLIC_API_URL`; `CORS_ORIGINS` lists trusted browser
+origins. Host servers use their native CLIs: `npm run dev` runs `next dev`, and
+`make api` runs `uvicorn app.main:app --reload` (port 8000). Next.js starts on 3000
+and can try the next available port when no port is explicitly supplied. Uvicorn
+does not increment occupied ports automatically.
+
+For explicit ports, run `npm run dev -- --port 3006` and, from `backend/`,
+`.venv/bin/uvicorn app.main:app --reload --port 8007`. Set `NEXT_PUBLIC_API_URL`
+to the actual API origin and include the actual frontend origin in `CORS_ORIGINS`.
+Restart after changing `.env`; no separate host/port environment variables are needed.
+
+Frontend development reads its API URL from the root `.env` ahead of stale shell
+values. Backend settings use the root `.env` with normal environment precedence. Production
+builds use the deployed `NEXT_PUBLIC_API_URL` (currently `/` for the Firebase
+proxy), and the backend uses its runtime `CORS_ORIGINS`. Only the public URL goes
+into the browser bundle. `make docker` derives Docker's published ports from
+the API URL and first local CORS origin; container ports remain 8000 and 3000.
+This Docker-only helper does not control native host startup. Database and storage
+settings remain separate from these two routing settings.
 
 More detail is in [docs/development-setup.md](docs/development-setup.md).
 
 ## Configuration
 
-Copy `.env.example` to `.env` if you need to override the defaults. The checked-in defaults are for a local database only.
+Copy `.env.example` to `.env` and set your values. Required settings have no hidden application defaults. Database and demo values in the example are for local development.
 
 | Variable | Purpose |
 | --- | --- |
@@ -91,6 +117,8 @@ Copy `.env.example` to `.env` if you need to override the defaults. The checked-
 | `DATABASE_URL` | SQLAlchemy URL for PostgreSQL |
 | `POSTGRES_HOST_PORT` | Host port published for the local PostGIS container (default `5433`) |
 | `CORS_ORIGINS` | Allowed browser origins |
+| `GCP_PROJECT_ID`, `UPLOAD_BUCKET`, `UPLOAD_PREFIX` | Designated private Cloud Storage location |
+| `GCP_ADC_FILE` | Optional host ADC file override for the read-only Docker mount |
 | `SEED_DEMO_DATA` | When `true`, the API container loads synthetic records |
 | `NEXT_PUBLIC_API_URL` | API origin locally; `/` on Firebase to use the same-origin server proxy |
 | `BACKEND_API_URL` | Server-only Cloud Run origin for the Firebase proxy; Google runtime identity authenticates the connection |
@@ -154,3 +182,6 @@ Do not commit `.env`, real coordinates, or production database dumps. Report vul
 ## GCP deployment
 
 See [deploy/gcp/README.md](deploy/gcp/README.md) for Cloud Run backend deployment, Secret Manager setup, GitHub federation, and Firebase App Hosting settings for project `treelife-516811`. Database migrations run as a separate job; API startup never seeds or migrates data.
+
+Uploads use the designated private Cloud Storage bucket and `tree-uploads/` prefix
+in every environment; see [upload setup](docs/development-setup.md#upload-storage).

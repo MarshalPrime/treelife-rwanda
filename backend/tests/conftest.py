@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from alembic.config import Config
@@ -117,3 +118,21 @@ def make_site(client, accounts, **overrides):
     payload.update(overrides)
     response = client.post("/api/v1/sites", json=payload, headers=auth(accounts))
     return response
+
+
+@pytest.fixture(autouse=True)
+def isolated_uploads(monkeypatch):
+    from app.services import uploads
+    from tests.upload_bucket import Bucket
+
+    bucket = Bucket()
+    storage = uploads.UploadStorage(
+        SimpleNamespace(
+            gcp_project_id="test-project",
+            upload_bucket="private-test",
+            upload_prefix="tree-uploads",
+        ),
+        bucket=bucket,
+    )
+    monkeypatch.setattr(uploads, "get_storage", lambda: storage)
+    return bucket

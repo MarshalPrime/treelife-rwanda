@@ -5,7 +5,6 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, File, Response, UploadFile
-from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.core.deps import (
@@ -32,7 +31,7 @@ from app.services.carbon import (
     DOCUMENT_TYPES,
     create_measurement,
     decide,
-    document_file,
+    document_bytes,
     get_measurement,
     get_request,
     list_measurements,
@@ -48,6 +47,7 @@ from app.services.carbon import (
     update_measurement,
 )
 from app.services.profile_photo import MEDIA_TYPES
+from app.services.uploads import file_response
 
 router = APIRouter(prefix="/carbon", tags=["carbon"])
 
@@ -73,7 +73,7 @@ def create_authorization(
 
 
 @router.post("/authorization/{authorization_id}/documents", response_model=CarbonRequestRead)
-async def upload_document(
+def upload_document(
     authorization_id: uuid.UUID,
     file: UploadFile = File(),
     db: Session = Depends(get_db),
@@ -84,7 +84,7 @@ async def upload_document(
         user,
         authorization_id,
         file.filename or "evidence",
-        await file.read(5 * 1024 * 1024 + 1),
+        file.file.read(5 * 1024 * 1024 + 1),
     )
     detail = get_request(db, authorization_id)
     detail.pop("history", None)
@@ -96,13 +96,13 @@ def download_document(
     document_id: uuid.UUID,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
-) -> FileResponse:
+) -> Response:
     document = readable_document(db, user, document_id)
-    path = document_file(document)
-    if path is None:
+    data = document_bytes(document)
+    if data is None:
         raise DomainError("That file was not found.", status_code=404)
     media = DOCUMENT_TYPES.get(document.stored_ext, "application/octet-stream")
-    return FileResponse(path, media_type=media, filename=document.original_name)
+    return file_response(data, media, document.original_name)
 
 
 @router.get("/authorizations", response_model=list[CarbonRequestRead])
@@ -192,13 +192,13 @@ def put_measurement(
 
 
 @router.post("/measurements/{measurement_id}/photo", response_model=CarbonMeasurementRead)
-async def upload_measurement_photo(
+def upload_measurement_photo(
     measurement_id: uuid.UUID,
     file: UploadFile = File(),
     db: Session = Depends(get_db),
     user: User = Depends(require_carbon_writer),
 ) -> dict:
-    row = save_measurement_photo(db, user, measurement_id, await file.read(2 * 1024 * 1024 + 1))
+    row = save_measurement_photo(db, user, measurement_id, file.file.read(2 * 1024 * 1024 + 1))
     return get_measurement(db, user, row.id)
 
 
@@ -207,7 +207,6 @@ def download_measurement_photo(
     measurement_id: uuid.UUID,
     db: Session = Depends(get_db),
     user: User = Depends(require_carbon_agent),
-) -> FileResponse:
-    path = measurement_photo(db, user, measurement_id)
-    media = MEDIA_TYPES.get(path.suffix.lstrip("."), "application/octet-stream")
-    return FileResponse(path, media_type=media)
+) -> Response:
+    data, extension = measurement_photo(db, user, measurement_id)
+    return file_response(data, MEDIA_TYPES[extension])

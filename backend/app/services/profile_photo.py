@@ -2,21 +2,17 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+import uuid
 
-from app.core.config import get_settings
+from sqlalchemy.orm import Session
+
 from app.domain.errors import DomainError
 from app.models.entities import User
+from app.services import uploads
 from app.services.common import utcnow
 
 MAX_PHOTO_BYTES = 2 * 1024 * 1024
 MEDIA_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
-
-
-def photo_directory() -> Path:
-    directory = Path(get_settings().profile_photo_dir)
-    directory.mkdir(parents=True, exist_ok=True)
-    return directory
 
 
 def detect_photo(data: bytes) -> str | None:
@@ -29,14 +25,18 @@ def detect_photo(data: bytes) -> str | None:
     return None
 
 
-def photo_file(user: User) -> Path | None:
+def _photo_key(user: User) -> str | None:
     if not user.profile_photo_ext:
         return None
-    path = photo_directory() / f"{user.id}.{user.profile_photo_ext}"
-    return path if path.is_file() else None
+    return user.profile_photo_key or f"profiles/{user.id}.{user.profile_photo_ext}"
 
 
-def save_profile_photo(user: User, data: bytes) -> None:
+def photo_bytes(user: User) -> bytes | None:
+    key = _photo_key(user)
+    return uploads.get_storage().read(key) if key else None
+
+
+def save_profile_photo(db: Session, user: User, data: bytes) -> None:
     if not data:
         raise DomainError("Choose a photo to upload.", field="photo")
     if len(data) > MAX_PHOTO_BYTES:
@@ -44,19 +44,21 @@ def save_profile_photo(user: User, data: bytes) -> None:
     extension = detect_photo(data)
     if extension is None:
         raise DomainError("Use a JPEG, PNG, or WebP photo.", field="photo")
-    directory = photo_directory()
-    for old in directory.glob(f"{user.id}.*"):
-        old.unlink()
-    (directory / f"{user.id}.{extension}").write_bytes(data)
+    db.refresh(user, with_for_update=True)
+    previous_key = _photo_key(user)
+    key = uploads.object_key(f"profiles/{user.id}/{uuid.uuid4()}.{extension}")
+    user.profile_photo_key = key
     user.profile_photo_ext = extension
     user.profile_photo_at = utcnow()
+    uploads.save_and_commit(db, key, data, MEDIA_TYPES[extension], previous_key)
+    db.refresh(user)
 
 
-def delete_profile_photo(user: User) -> None:
-    path = photo_file(user)
-    if path is not None:
-        path.unlink()
-    for old in photo_directory().glob(f"{user.id}.*"):
-        old.unlink()
+def delete_profile_photo(db: Session, user: User) -> None:
+    db.refresh(user, with_for_update=True)
+    previous_key = _photo_key(user)
+    user.profile_photo_key = None
     user.profile_photo_ext = None
     user.profile_photo_at = None
+    db.commit()
+    uploads.discard(previous_key)

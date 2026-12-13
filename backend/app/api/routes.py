@@ -7,7 +7,7 @@ from datetime import date
 
 import jwt
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -111,7 +111,7 @@ from app.services.mapdata import build_map
 from app.services.profile_photo import (
     MEDIA_TYPES,
     delete_profile_photo,
-    photo_file,
+    photo_bytes,
     save_profile_photo,
 )
 from app.services.registration import (
@@ -147,6 +147,7 @@ from app.services.serialize import (
     species_to_read,
     tree_to_read,
 )
+from app.services.uploads import file_response
 from app.services.valuechain import (
     collect_analytics,
     collect_country_overview,
@@ -776,15 +777,13 @@ def patch_profile(
 
 
 @router.post("/profile/photo", response_model=ProfilePhotoRead)
-async def post_profile_photo(
+def post_profile_photo(
     file: UploadFile = File(),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> ProfilePhotoRead:
     _require_profile_role(user)
-    save_profile_photo(user, await file.read(2 * 1024 * 1024 + 1))
-    db.commit()
-    db.refresh(user)
+    save_profile_photo(db, user, file.file.read(2 * 1024 * 1024 + 1))
     return ProfilePhotoRead(profile_photo_at=user.profile_photo_at)
 
 
@@ -794,18 +793,17 @@ def delete_profile_photo_route(
     user: User = Depends(get_current_user),
 ) -> Response:
     _require_profile_role(user)
-    delete_profile_photo(user)
-    db.commit()
+    delete_profile_photo(db, user)
     return Response(status_code=204)
 
 
 @router.get("/profile/photo")
-def get_profile_photo(user: User = Depends(get_current_user)) -> FileResponse:
+def get_profile_photo(user: User = Depends(get_current_user)) -> Response:
     _require_profile_role(user)
-    path = photo_file(user)
-    if path is None:
+    data = photo_bytes(user)
+    if data is None:
         raise DomainError("No profile photo is saved.", status_code=404)
-    return FileResponse(path, media_type=MEDIA_TYPES[user.profile_photo_ext])
+    return file_response(data, MEDIA_TYPES[user.profile_photo_ext])
 
 
 def _own_farmer(db: Session, user: User):

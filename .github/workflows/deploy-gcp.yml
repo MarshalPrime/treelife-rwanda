@@ -17,10 +17,12 @@ env:
   GCP_DEPLOY_SERVICE_ACCOUNT: treelife-deploy@treelife-516811.iam.gserviceaccount.com
   CLOUD_SQL_INSTANCE: treelife-516811:europe-west4:treelife-db
   UPLOAD_BUCKET: treelife-516811-uploads
+  UPLOAD_PREFIX: tree-uploads
   DATABASE_SECRET_VERSION: '1'
   MIGRATION_SECRET_VERSION: '1'
   JWT_SECRET_VERSION: '1'
   CORS_ORIGINS: https://treelife.ejolabs.com
+  ACCESS_TOKEN_EXPIRE_MINUTES: '480'
   FRONTEND_URL: https://treelife.ejolabs.com
 jobs:
   deploy:

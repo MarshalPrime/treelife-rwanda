@@ -239,22 +239,23 @@ def _language_scores(text: str) -> dict[str, int]:
 
 def reply(db: Session, user: User, messages: list[tuple[str, str]]) -> str:
     language = conversation_language(messages)
-    key, base_url, model = _provider()
-    if not key:
-        logger.warning("Assistant key is not set")
+    settings = get_settings()
+    key = settings.gemini_api_key.strip()
+    model = settings.chat_model.strip()
+    if not key or not model:
+        logger.warning("Assistant key or model is not set")
         raise DomainError(_UNAVAILABLE[language], status_code=503)
     payload = {
         "model": model,
         "temperature": 0.2,
         "max_tokens": 500,
-        "reasoning_effort": "none",
         "messages": [
             {"role": "system", "content": _instructions(language)},
             {"role": "system", "content": account_brief(db, user)},
             *[{"role": role, "content": content} for role, content in messages],
         ],
     }
-    url = base_url.rstrip("/") + "/chat/completions"
+    url = GEMINI_BASE + "/chat/completions"
     try:
         with httpx.Client(timeout=45) as client:
             response = client.post(
@@ -276,25 +277,6 @@ def reply(db: Session, user: User, messages: list[tuple[str, str]]) -> str:
     if not cleaned:
         raise DomainError(_UNAVAILABLE[language], status_code=502)
     return cleaned
-
-
-def _provider() -> tuple[str, str, str]:
-    settings = get_settings()
-    assistant_key = settings.assistant_api_key.strip()
-    gemini_key = settings.gemini_api_key.strip()
-    if assistant_key:
-        return (
-            assistant_key,
-            settings.assistant_api_base_url.strip() or "https://api.openai.com/v1",
-            settings.assistant_model.strip() or settings.chat_model.strip() or "gpt-4o-mini",
-        )
-    if gemini_key:
-        return (
-            gemini_key,
-            settings.assistant_api_base_url.strip() or GEMINI_BASE,
-            settings.chat_model.strip() or settings.assistant_model.strip() or "gemini-3.5-flash",
-        )
-    return "", "", ""
 
 
 def _message_text(body: dict) -> str:

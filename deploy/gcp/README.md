@@ -37,14 +37,14 @@ do not make uploaded documents public.
 
 ## 2. Add secrets manually
 
-Create these Secret Manager secrets and record each numeric version:
+Create these Secret Manager secrets. Database and JWT bindings use their recorded numeric versions; Gemini uses `latest`:
 
 | Secret name | Value |
 | --- | --- |
 | `treelife-database-url` | Runtime user SQLAlchemy URL |
 | `treelife-migration-database-url` | Migration user SQLAlchemy URL |
 | `treelife-jwt-key` | Strong signing key, at least 32 characters |
-| `treelife-gemini-key` | Optional Gemini Developer API key |
+| `treelife-gemini-key` | Gemini Developer API key, bound as `GEMINI_API_KEY` |
 
 Socket URL shape (URL-encode special characters in username/password):
 
@@ -52,7 +52,7 @@ Socket URL shape (URL-encode special characters in username/password):
 postgresql+psycopg://USER:PASSWORD@/treelife?host=/cloudsql/treelife-516811:europe-west4:INSTANCE
 ```
 
-Grant Secret Accessor on the runtime DB/JWT/optional Gemini secrets to the API
+Grant Secret Accessor on the runtime DB/JWT/Gemini secrets to the API
 service account; grant access to only the migration DB secret to the migration
 service account. Do not copy secret values into GitHub variables or source files.
 
@@ -63,14 +63,19 @@ From the repository root, set nonsecret parameters:
 ```bash
 export CLOUD_SQL_INSTANCE=treelife-516811:europe-west4:YOUR_INSTANCE
 export UPLOAD_BUCKET=treelife-516811-uploads
+export UPLOAD_PREFIX=tree-uploads
 export DATABASE_SECRET_VERSION=1
 export MIGRATION_SECRET_VERSION=1
 export JWT_SECRET_VERSION=1
-# Optional, when the corresponding secret and available model are configured:
-# export GEMINI_SECRET_VERSION=1
-# export CHAT_MODEL=YOUR_VERIFIED_MODEL_ID
+export CORS_ORIGINS=https://treelife.ejolabs.com
+export ACCESS_TOKEN_EXPIRE_MINUTES=480
 bash scripts/deploy-gcp-backend.sh
 ```
+
+Gemini is bound directly to `treelife-gemini-key:latest`. Its model defaults to
+`chat_model` in `backend/app/core/config.py`; no Gemini-specific GitHub variables
+or version parameters are needed. Cloud Run resolves the key when an instance
+starts; deploy a new revision after key rotation to update all instances.
 
 Replace versions with the actual versions created. The deploying identity needs
 Cloud Build submission/read permissions, permission to use the configured build
@@ -87,14 +92,28 @@ Migrations must remain compatible with the currently running API. Back up before
 upgrades. A failed migration prevents API promotion, but does not automatically
 undo earlier SQL statements or reverse schema changes.
 
-Uploads are mounted privately at `/mnt/uploads` using Cloud Storage FUSE:
-`profiles/` contains profile photos and `carbon/` contains documents/measurement
-photos. This preserves current Path/FileResponse behavior without ephemeral local
-storage. GCS mounts are not fully POSIX: verify listing/cache freshness, concurrent
-replacement/deletion and reads across two instances. Concurrent updates to the
-same photo are not transactional with SQL; this remains a limitation. An explicit
-object-storage adapter is a future improvement. Copy existing uploaded bytes to
-the matching prefixes manually and verify files referenced by SQL rows.
+Uploads use the Cloud Storage Python client directly, with `GCP_PROJECT_ID`, `UPLOAD_BUCKET`
+and `UPLOAD_PREFIX=tree-uploads` supplied by the deployment script. New files go
+under `tree-uploads/`, which appears automatically on the first upload. No filesystem mount or
+static service-account key is needed. The API runtime identity needs bucket-scoped
+`roles/storage.objectUser`; keep uniform bucket-level access and public access
+prevention enabled. The backend checks application permissions before returning
+bytes through the existing authenticated endpoints.
+
+Migration `0024_upload_object_keys` adds nullable object keys. Existing objects
+remain readable at `profiles/USER_ID.EXT`, `carbon/DOCUMENT_ID.EXT` and
+`carbon/measurement-MEASUREMENT_ID.EXT` in the same bucket. New replacement photos
+use unique keys; the database reference commits before the old object is deleted.
+Failed database commits attempt to remove the new object. Failed cleanup is
+logged and may leave an unreferenced private object requiring manual cleanup.
+Cloud Storage and PostgreSQL do not share a transaction.
+
+If migrating files from another location, copy them under those same prefixes
+and verify authenticated downloads before switching storage configuration. A
+change of bucket alone does not move bytes. Existing uploads in the configured
+production bucket need no copying. Run the normal migration-before-deployment
+workflow. Avoid rolling back to older application code after new keyed uploads
+have been created; old code cannot resolve their keys.
 
 ## 4. GitHub backend deployments
 

@@ -4,3 +4,8 @@ node_modules/
 coverage/
 *.log
 out/
+
+# Local Google credentials never belong in an image.
+application_default_credentials.json
+gha-creds-*.json
+*service-account*.json

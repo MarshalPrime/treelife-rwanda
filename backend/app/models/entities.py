@@ -160,6 +160,7 @@ class User(Base):
     isibo: Mapped[str | None] = mapped_column(String(120))
     household: Mapped[str | None] = mapped_column(String(120))
     phone: Mapped[str | None] = mapped_column(String(30))
+    profile_photo_key: Mapped[str | None] = mapped_column(String(512))
     profile_photo_ext: Mapped[str | None] = mapped_column(String(8))
     profile_photo_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_active: Mapped[bool] = mapped_column(
@@ -1250,6 +1251,7 @@ class CarbonDocument(Base):
         nullable=False,
     )
     original_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    storage_key: Mapped[str | None] = mapped_column(String(512))
     stored_ext: Mapped[str] = mapped_column(String(8), nullable=False)
     uploaded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now()
@@ -1415,6 +1417,7 @@ class CarbonMeasurement(Base):
     methodology_version: Mapped[str | None] = mapped_column(String(20))
     parameter_source: Mapped[str | None] = mapped_column(Text)
     estimate_note: Mapped[str | None] = mapped_column(Text)
+    photo_key: Mapped[str | None] = mapped_column(String(512))
     photo_ext: Mapped[str | None] = mapped_column(String(8))
     photo_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     collected_by: Mapped[uuid.UUID] = mapped_column(

@@ -9,3 +9,10 @@ profile-photos/
 carbon-documents/
 tests/
 .mypy_cache/
+
+# Local Google credentials never belong in an image.
+application_default_credentials.json
+gha-creds-*.json
+*service-account*.json
+htmlcov/
+.coverage

@@ -4,12 +4,11 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from pydantic import model_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 REPO_ROOT = BACKEND_ROOT.parent
-LOCAL_DATABASE_URL = "postgresql+psycopg://treelife:treelife@localhost:5433/treelife"
 LOCAL_DATABASE_HOSTS = {"localhost", "127.0.0.1", "db", "postgres", "host.docker.internal"}
 
 
@@ -44,43 +43,71 @@ def normalize_database_url(url: str) -> str:
     return cleaned
 
 
-class Settings(BaseSettings):
+class DatabaseSettings(BaseSettings):
+    # One local file. Deployed services/jobs supply the same names through env vars.
     model_config = SettingsConfigDict(
-        env_file=(REPO_ROOT / ".env", BACKEND_ROOT / ".env"),
+        env_file=REPO_ROOT / ".env",
         extra="ignore",
+        hide_input_in_errors=True,
+        populate_by_name=True,
     )
 
-    app_env: str = "development"
-    secret_key: str = "dev-only-change-me-use-a-long-random-string"
-    database_url: str = LOCAL_DATABASE_URL
-    postgres_url: str | None = None
-    postgres_url_non_pooling: str | None = None
-    cors_origins: str = (
-        "http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001"
+    database_url: str = Field(
+        min_length=1,
+        repr=False,
+        validation_alias=AliasChoices("DATABASE_URL", "POSTGRES_URL_NON_POOLING", "POSTGRES_URL"),
     )
-    access_token_expire_minutes: int = 480
+
+    @field_validator("database_url")
+    @classmethod
+    def normalize_database(cls, value: str) -> str:
+        return normalize_database_url(value)
+
+
+class Settings(DatabaseSettings):
+    app_env: str = Field(min_length=1)
+    secret_key: str = Field(min_length=32, repr=False)
+    cors_origins: str
+    access_token_expire_minutes: int = Field(gt=0)
     seed_demo_data: bool = False
-    demo_admin_password: str = "demo-admin-pass1"
-    demo_officer_password: str = "demo-officer-pass1"
-    demo_viewer_password: str = "demo-viewer-pass1"
-    demo_farmer_password: str = "demo-farmer-pass1"
-    profile_photo_dir: str = str(BACKEND_ROOT / "profile-photos")
-    carbon_document_dir: str = str(BACKEND_ROOT / "carbon-documents")
-    assistant_api_key: str = ""
-    assistant_api_base_url: str = ""
-    assistant_model: str = ""
-    gemini_api_key: str = ""
-    chat_model: str = ""
+    demo_admin_password: str = Field(default="", repr=False)
+    demo_officer_password: str = Field(default="", repr=False)
+    demo_viewer_password: str = Field(default="", repr=False)
+    demo_farmer_password: str = Field(default="", repr=False)
+    gcp_project_id: str = Field(min_length=1)
+    upload_bucket: str = Field(min_length=1)
+    upload_prefix: str = Field(min_length=1)
+    gemini_api_key: str = Field(default="", repr=False)
+    chat_model: str = "gemini-3.5-flash"
 
-    @model_validator(mode="after")
-    def prefer_hosted_database(self):
-        # Prefer a direct Neon connection. The pooled URL rejects schema changes.
-        if self.database_url == LOCAL_DATABASE_URL or "-pooler" in self.database_url:
-            hosted = self.postgres_url_non_pooling or self.postgres_url
-            if hosted:
-                self.database_url = hosted
-        self.database_url = normalize_database_url(self.database_url)
-        return self
+    @field_validator("upload_prefix")
+    @classmethod
+    def validate_upload_prefix(cls, value: str) -> str:
+        prefix = value.strip().strip("/")
+        if any(part in {"", ".", ".."} for part in prefix.split("/")):
+            raise ValueError("UPLOAD_PREFIX must be a nonempty object prefix")
+        return prefix
+
+    @field_validator("cors_origins")
+    @classmethod
+    def validate_origins(cls, value: str) -> str:
+        origins = []
+        for origin in value.split(","):
+            if not origin.strip():
+                continue
+            parsed = urlsplit(origin.strip())
+            if (
+                parsed.scheme not in {"http", "https"}
+                or not parsed.hostname
+                or parsed.username
+                or parsed.password
+                or parsed.path not in {"", "/"}
+                or parsed.query
+                or parsed.fragment
+            ):
+                raise ValueError("CORS_ORIGINS must contain comma-separated HTTP(S) origins")
+            origins.append(f"{parsed.scheme}://{parsed.netloc}")
+        return ",".join(origins)
 
     @property
     def uses_hosted_database(self) -> bool:
@@ -88,7 +115,7 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        return [origin for origin in self.cors_origins.split(",") if origin]
 
     @property
     def is_production(self) -> bool:

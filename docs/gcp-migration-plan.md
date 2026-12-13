@@ -6,12 +6,14 @@ Target administrator: `bosco.kalinijabo@ejolabs.com`. Production frontend: `http
 
 ## Implementation progress
 
-Repository preparation has started: API startup/request migrations and destructive bootstrap were removed; production demo seeding is blocked; Cloud Run build/migration/deployment automation, a private GCS upload mount, GitHub OIDC workflow, and Firebase App Hosting configuration were added. See [deployment instructions](../deploy/gcp/README.md). The inventory and requirement tables below describe the pre-migration baseline; cloud provisioning, secret values, data imports, GitHub identity binding, and live acceptance are still pending.
+Repository preparation has started: API startup/request migrations and destructive bootstrap were removed; production demo seeding is blocked; Cloud Run build/migration/deployment automation, a private GCS upload adapter, GitHub OIDC workflow, and Firebase App Hosting configuration were added. See [deployment instructions](../deploy/gcp/README.md). The inventory and requirement tables below describe the pre-migration baseline; cloud provisioning, secret values, data imports, GitHub identity binding, and live acceptance are still pending.
 
 Firebase frontend deployment is now configured through GitHub Actions source
 uploads to `treelife-web`. A Next.js server proxy authenticates to the private
 Cloud Run API; the historical direct-browser API recommendation below is superseded
-by that implementation. See the deployment instructions for current settings.
+by that implementation. Uploads now use the Cloud Storage client with `GCP_PROJECT_ID`,
+`UPLOAD_BUCKET` and `UPLOAD_PREFIX`; filesystem/FUSE settings in the historical
+inventory below are superseded too. See the deployment instructions for current settings.
 
 ## Recommendation
 
@@ -155,7 +157,7 @@ Enable automated database backups, explicitly configure PITR and retention, set 
 | `NEXT_PUBLIC_API_URL` | Frontend public build setting: verified Cloud Run HTTPS origin. Also check `dashboard-stream.ts`, which reads it independently. |
 | `SEED_DEMO_DATA` / `DEMO_*_PASSWORD` | False / absent in production; remove bootstrap bypass and startup seeding too. Provision first admin separately. |
 | `PROFILE_PHOTO_DIR`, `CARBON_DOCUMENT_DIR` | Replace durable local-directory assumptions with proposed bucket/prefix settings; existing settings alone cannot enable GCS. |
-| `ASSISTANT_API_KEY`, `ASSISTANT_API_BASE_URL`, `ASSISTANT_MODEL` | Inventory current provider; retire external provider key if moving inference. This key takes precedence over `GEMINI_API_KEY` today. |
+| `ASSISTANT_API_KEY`, `ASSISTANT_API_BASE_URL`, `ASSISTANT_MODEL` | Inventory current provider; retire external provider key if moving inference. These legacy provider overrides have since been removed; the implemented assistant uses only `GEMINI_API_KEY` and `CHAT_MODEL`. |
 | `GEMINI_API_KEY`, `CHAT_MODEL` | Existing Gemini Developer API option: server-only secret plus a model actually available to the project. Do not assume the default model string works. |
 | Proposed GCS / model project settings | Implement and document bucket names, model project/location/model ID, and workload credentials if adopting project-scoped inference. These settings are not implemented yet. |
 

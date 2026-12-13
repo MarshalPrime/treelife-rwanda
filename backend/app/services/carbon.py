@@ -7,13 +7,11 @@ verified emission reduction.
 from __future__ import annotations
 
 import uuid
-from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
-from app.core.config import get_settings
 from app.domain.errors import DomainError
 from app.domain.validation import (
     check_coordinate_pair,
@@ -33,6 +31,7 @@ from app.models.entities import (
     User,
     UserRole,
 )
+from app.services import uploads
 from app.services.common import allocate_code, utcnow, write_audit
 from app.services.profile_photo import detect_photo
 
@@ -193,12 +192,6 @@ def submit_request(
     return db.get(CarbonAuthorization, row.id)
 
 
-def document_directory() -> Path:
-    directory = Path(get_settings().carbon_document_dir)
-    directory.mkdir(parents=True, exist_ok=True)
-    return directory
-
-
 def _detect_document(data: bytes) -> str | None:
     if data.startswith(b"%PDF-"):
         return "pdf"
@@ -233,15 +226,19 @@ def save_document(
     )
     db.add(document)
     db.flush()
-    (document_directory() / f"{document.id}.{extension}").write_bytes(data)
+    key = uploads.object_key(f"carbon/{document.id}.{extension}")
+    document.storage_key = key
     write_audit(db, user, "create", "carbon_document", document.id, ["file"])
-    _commit(db)
+    uploads.save_and_commit(db, key, data, DOCUMENT_TYPES[extension])
+    from app.services.live_stream import notify_dashboard_change
+
+    notify_dashboard_change()
     return db.get(CarbonDocument, document.id)
 
 
-def document_file(document: CarbonDocument) -> Path | None:
-    path = document_directory() / f"{document.id}.{document.stored_ext}"
-    return path if path.is_file() else None
+def document_bytes(document: CarbonDocument) -> bytes | None:
+    key = document.storage_key or f"carbon/{document.id}.{document.stored_ext}"
+    return uploads.get_storage().read(key)
 
 
 def readable_document(db: Session, user: User, document_id: uuid.UUID) -> CarbonDocument:
@@ -673,22 +670,28 @@ def save_measurement_photo(
     extension = detect_photo(data)
     if extension is None:
         raise DomainError("Use a JPEG, PNG, or WebP photo.", field="photo")
-    directory = document_directory()
-    for old in directory.glob(f"measurement-{row.id}.*"):
-        old.unlink()
-    (directory / f"measurement-{row.id}.{extension}").write_bytes(data)
+    db.refresh(row, with_for_update=True)
+    previous_key = None
+    if row.photo_ext:
+        previous_key = row.photo_key or f"carbon/measurement-{row.id}.{row.photo_ext}"
+    key = uploads.object_key(f"carbon/measurements/{row.id}/{uuid.uuid4()}.{extension}")
+    row.photo_key = key
     row.photo_ext = extension
     row.photo_at = utcnow()
     write_audit(db, user, "update", "carbon_measurement", row.id, ["photo"])
-    _commit(db)
+    uploads.save_and_commit(db, key, data, DOCUMENT_TYPES[extension], previous_key)
+    from app.services.live_stream import notify_dashboard_change
+
+    notify_dashboard_change()
     return db.get(CarbonMeasurement, row.id)
 
 
-def measurement_photo(db: Session, user: User, measurement_id: uuid.UUID) -> Path:
+def measurement_photo(db: Session, user: User, measurement_id: uuid.UUID) -> tuple[bytes, str]:
     row = _editable(db, user, measurement_id, write=False)
     if not row.photo_ext:
         raise DomainError("No photo is saved for this measurement.", status_code=404)
-    path = document_directory() / f"measurement-{row.id}.{row.photo_ext}"
-    if not path.is_file():
+    key = row.photo_key or f"carbon/measurement-{row.id}.{row.photo_ext}"
+    data = uploads.get_storage().read(key)
+    if data is None:
         raise DomainError("No photo is saved for this measurement.", status_code=404)
-    return path
+    return data, row.photo_ext

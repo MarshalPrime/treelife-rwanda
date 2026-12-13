@@ -159,7 +159,6 @@ def test_brief_stays_inside_the_signed_in_account(client, accounts):
 
 
 def test_assistant_waits_for_a_key(client, accounts, monkeypatch):
-    monkeypatch.setenv("ASSISTANT_API_KEY", "")
     monkeypatch.setenv("GEMINI_API_KEY", "")
     get_settings.cache_clear()
     response = client.post(
@@ -174,10 +173,12 @@ def test_assistant_waits_for_a_key(client, accounts, monkeypatch):
     assert "GEMINI" not in response.text
 
 
-def test_assistant_sends_the_account_brief_to_the_configured_api(client, accounts, monkeypatch):
-    monkeypatch.setenv("ASSISTANT_API_KEY", "test-key")
-    monkeypatch.setenv("ASSISTANT_API_BASE_URL", "https://assistant.test/v1")
-    monkeypatch.setenv("ASSISTANT_MODEL", "test-model")
+def test_assistant_sends_the_account_brief_to_gemini(client, accounts, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("CHAT_MODEL", "test-model")
+    # Old provider settings must no longer override Gemini.
+    monkeypatch.setenv("ASSISTANT_API_KEY", "ignored-legacy-key")
+    monkeypatch.setenv("ASSISTANT_API_BASE_URL", "https://ignored.test/v1")
     get_settings.cache_clear()
     captured = {}
 
@@ -212,7 +213,10 @@ def test_assistant_sends_the_account_brief_to_the_configured_api(client, account
     get_settings.cache_clear()
     assert response.status_code == 200, response.text
     assert response.json()["reply"] == "Water during a dry week."
-    assert captured["url"] == "https://assistant.test/v1/chat/completions"
+    assert (
+        captured["url"]
+        == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    )
     assert captured["authorization"] == "Bearer test-key"
     assert captured["json"]["model"] == "test-model"
     assert captured["json"]["messages"][-1]["content"] == "What should I water?"
@@ -223,7 +227,6 @@ def test_assistant_sends_the_account_brief_to_the_configured_api(client, account
 
 def test_assistant_hides_the_provider_message(client, accounts, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "gemini-test-key")
-    monkeypatch.setenv("ASSISTANT_API_KEY", "")
     monkeypatch.setenv("CHAT_MODEL", "gemini-3.5-flash")
     get_settings.cache_clear()
 

@@ -5,10 +5,12 @@ set -euo pipefail
 : "${GCP_REGION:=europe-west4}"
 : "${CLOUD_SQL_INSTANCE:?Set CLOUD_SQL_INSTANCE to project:region:instance}"
 : "${UPLOAD_BUCKET:?Set UPLOAD_BUCKET to the private uploads bucket name}"
+: "${UPLOAD_PREFIX:?Set UPLOAD_PREFIX to the designated upload prefix}"
 : "${DATABASE_SECRET_VERSION:?Set DATABASE_SECRET_VERSION to a numeric version}"
 : "${MIGRATION_SECRET_VERSION:?Set MIGRATION_SECRET_VERSION to a numeric version}"
 : "${JWT_SECRET_VERSION:?Set JWT_SECRET_VERSION to a numeric version}"
-: "${CORS_ORIGINS:=https://treelife.ejolabs.com}"
+: "${CORS_ORIGINS:?Set CORS_ORIGINS to allowed frontend origins}"
+: "${ACCESS_TOKEN_EXPIRE_MINUTES:?Set ACCESS_TOKEN_EXPIRE_MINUTES}"
 for version in "$DATABASE_SECRET_VERSION" "$MIGRATION_SECRET_VERSION" "$JWT_SECRET_VERSION"; do
   [[ "$version" =~ ^[0-9]+$ ]] || { echo 'Secret versions must be numeric.' >&2; exit 1; }
 done
@@ -46,26 +48,21 @@ gcloud run jobs execute treelife-migrate --project="$GCP_PROJECT_ID" --region="$
 deploy_api() {
 # A migration failure exits above; the existing API revision remains unchanged.
 API_SECRETS="DATABASE_URL=treelife-database-url:${DATABASE_SECRET_VERSION},SECRET_KEY=treelife-jwt-key:${JWT_SECRET_VERSION}"
-if [[ -n "${GEMINI_SECRET_VERSION:-}" ]]; then
-  [[ "$GEMINI_SECRET_VERSION" =~ ^[0-9]+$ ]] || exit 1
-  API_SECRETS+=",GEMINI_API_KEY=treelife-gemini-key:${GEMINI_SECRET_VERSION}"
-fi
+API_SECRETS+=",GEMINI_API_KEY=treelife-gemini-key:latest"
 # Custom separator permits multiple comma-separated CORS origins.
-API_ENV="^|^APP_ENV=production|SEED_DEMO_DATA=false|CORS_ORIGINS=${CORS_ORIGINS}|PROFILE_PHOTO_DIR=/mnt/uploads/profiles|CARBON_DOCUMENT_DIR=/mnt/uploads/carbon"
-if [[ -n "${CHAT_MODEL:-}" ]]; then API_ENV+="|CHAT_MODEL=${CHAT_MODEL}"; fi
+API_ENV="^|^APP_ENV=production|SEED_DEMO_DATA=false|CORS_ORIGINS=${CORS_ORIGINS}|ACCESS_TOKEN_EXPIRE_MINUTES=${ACCESS_TOKEN_EXPIRE_MINUTES}|GCP_PROJECT_ID=${GCP_PROJECT_ID}|UPLOAD_BUCKET=${UPLOAD_BUCKET}|UPLOAD_PREFIX=${UPLOAD_PREFIX}"
 gcloud run deploy treelife-api --project="$GCP_PROJECT_ID" --region="$GCP_REGION" \
   --image="$PINNED_IMAGE" --service-account="$API_ACCOUNT" \
   --execution-environment=gen2 --port=8000 --cpu=1 --memory=1Gi \
   --concurrency=20 --min-instances=0 --max-instances=3 --timeout=900s \
   --set-cloudsql-instances="$CLOUD_SQL_INSTANCE" \
   --set-env-vars="$API_ENV" --set-secrets="$API_SECRETS" \
-  --add-volume="name=uploads,type=cloud-storage,bucket=${UPLOAD_BUCKET}" \
-  --add-volume-mount=volume=uploads,mount-path=/mnt/uploads \
+  --remove-volume=uploads --remove-volume-mount=/mnt/uploads \
   --startup-probe=httpGet.path=/healthz,httpGet.port=8000 \
   --liveness-probe=httpGet.path=/healthz,httpGet.port=8000 \
   --quiet
 API_URL="$(gcloud run services describe treelife-api --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --format='value(status.url)')"
-printf 'API deployed: %s\nSet Firebase NEXT_PUBLIC_API_URL to this origin and rebuild.\n' "$API_URL"
+printf 'API deployed: %s\nKeep Firebase NEXT_PUBLIC_API_URL=/ to use its authenticated server proxy.\n' "$API_URL"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then printf 'url=%s\n' "$API_URL" >> "$GITHUB_OUTPUT"; fi
 
 }
