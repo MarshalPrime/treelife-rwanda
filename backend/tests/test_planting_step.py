@@ -35,6 +35,14 @@ def test_tree_can_be_registered_without_a_planting_site(client, accounts):
     assert body["spacing"] == "4 m"
     assert body["notes"] == "Planted beside the path."
 
+    listed_trees = client.get("/api/v1/trees", headers=auth(accounts))
+    assert listed_trees.status_code == 200
+    assert any(item["id"] == body["id"] for item in listed_trees.json()["items"])
+
+    mapped_trees = client.get("/api/v1/map?kind=tree", headers=auth(accounts))
+    assert mapped_trees.status_code == 200
+    assert any(f["properties"]["id"] == body["id"] for f in mapped_trees.json()["features"])
+
     batch = client.post(
         "/api/v1/batches",
         json={
@@ -42,8 +50,21 @@ def test_tree_can_be_registered_without_a_planting_site(client, accounts):
             "category": "fruit",
             "planting_date": "2026-04-12",
             "quantity": 5,
+            "latitude": -1.945,
+            "longitude": 30.062,
             "client_request_id": "planting-step-batch",
         },
         headers=auth(accounts),
     )
-    assert batch.status_code == 422
+    assert batch.status_code == 201, batch.text
+    batch_body = batch.json()
+    assert batch_body["site_id"] is None
+    assert batch_body["quantity"] == 5
+
+    listed_batches = client.get("/api/v1/batches", headers=auth(accounts))
+    assert listed_batches.status_code == 200
+    assert any(item["id"] == batch_body["id"] for item in listed_batches.json()["items"])
+
+    mapped_batches = client.get("/api/v1/map?kind=batch", headers=auth(accounts))
+    assert mapped_batches.status_code == 200
+    assert any(f["properties"]["id"] == batch_body["id"] for f in mapped_batches.json()["features"])

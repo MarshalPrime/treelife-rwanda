@@ -542,8 +542,8 @@ class PlantingBatch(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     public_code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
-    site_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("planting_sites.id", ondelete="RESTRICT"), nullable=False
+    site_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("planting_sites.id", ondelete="RESTRICT"), nullable=True
     )
     farmer_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("farmers.id", ondelete="SET NULL"), nullable=True
@@ -762,6 +762,19 @@ class Farmer(Base):
             "data_origin IN ('field_entry', 'synthetic_demo', 'imported')",
             name="ck_farmers_origin",
         ),
+        CheckConstraint(
+            "supplier_type IS NULL OR supplier_type IN ('individual', 'cooperative')",
+            name="ck_farmers_supplier_type",
+        ),
+        CheckConstraint(
+            "area_hectares IS NULL OR (area_hectares >= 0 AND area_hectares <= 100000)",
+            name="ck_farmers_area_hectares",
+        ),
+        CheckConstraint(
+            "healthy_tree_count IS NULL OR "
+            "(healthy_tree_count >= 0 AND healthy_tree_count <= 10000000)",
+            name="ck_farmers_healthy_tree_count",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -778,6 +791,11 @@ class Farmer(Base):
     isibo: Mapped[str | None] = mapped_column(String(120), nullable=True)
     household: Mapped[str | None] = mapped_column(String(120), nullable=True)
     phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    supplier_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    species_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    variety_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    area_hectares: Mapped[float | None] = mapped_column(Float, nullable=True)
+    healthy_tree_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     data_origin: Mapped[str] = mapped_column(
         String(32), nullable=False, default=DataOrigin.field_entry.value

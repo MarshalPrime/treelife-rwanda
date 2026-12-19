@@ -24,6 +24,7 @@ export default function MapPage() {
   const search = useSearchParams();
   const { user } = useAuth();
   const viewer = user?.role === "viewer";
+  const simplifiedPlanting = user?.role === "field_officer" || user?.role === "farmer";
   const [species, setSpecies] = useState<Species[]>([]);
   const [farmers, setFarmers] = useState<Farmer[]>([]);
   const [kind, setKind] = useState("all");
@@ -61,20 +62,27 @@ export default function MapPage() {
     return () => { active = false; };
   }, [category, district, farmerId, kind, speciesId, status]);
 
-  const features = (data?.features ?? []).filter((feature) => matchesHealth(feature, health));
+  const features = (data?.features ?? [])
+    .filter((feature) => !simplifiedPlanting || feature.properties.kind !== "site")
+    .filter((feature) => matchesHealth(feature, health));
+  const unlocated = (data?.unlocated ?? []).filter((record) => !simplifiedPlanting || record.kind !== "site");
   const selected = features.find((feature) => feature.properties.id === selectedId) ?? null;
   const nothingLocated = !loading && data !== null && features.length === 0;
   return (
     <div className="page">
       <div>
         <h1>Map</h1>
-        <p className="lede">Dots are trees, batches, and sites. Shaded areas are forest stands, with a pin at the center. The opening view is a map of Rwanda, not a surveyed boundary.</p>
+        <p className="lede">
+          {simplifiedPlanting
+            ? "Dots are trees and batches. Shaded areas are forest stands, with a pin at the center. The opening view is a map of Rwanda, not a surveyed boundary."
+            : "Dots are trees, batches, and sites. Shaded areas are forest stands, with a pin at the center. The opening view is a map of Rwanda, not a surveyed boundary."}
+        </p>
       </div>
       {error ? <Banner tone="error">{error}</Banner> : null}
       <div className="filters">
         <select aria-label="Record type" value={kind} onChange={(event) => setKind(event.target.value)}>
-          <option value="all">Sites, trees, batches, and forests</option>
-          <option value="site">Sites</option>
+          <option value="all">{simplifiedPlanting ? "Trees, batches, and forests" : "Sites, trees, batches, and forests"}</option>
+          {simplifiedPlanting ? null : <option value="site">Sites</option>}
           <option value="tree">Trees</option>
           <option value="batch">Batches</option>
           <option value="forest">Forests</option>
@@ -105,7 +113,7 @@ export default function MapPage() {
           <option value="planted">Not assessed</option>
         </select>
       </div>
-      <HealthLegend selected={health} onSelect={setHealth} site />
+      <HealthLegend selected={health} onSelect={setHealth} site={!simplifiedPlanting} />
       <div className="map-layout">
         <div className="map-frame" aria-label="Registration map">
           {data ? <MapView features={features} selectedId={selectedId} onSelect={setSelectedId} colorOf={markerColor} popupFor={(feature) => <MapPopup feature={feature} viewer={viewer} />} /> : <p className="loading">Loading map…</p>}
@@ -114,7 +122,7 @@ export default function MapPage() {
           {nothingLocated ? (
             <>
               <h2>No located records</h2>
-              <p>Register a site, tree, or batch with latitude and longitude to see it here.</p>
+              <p>{simplifiedPlanting ? "Register a tree, batch, or forest with coordinates to see it here." : "Register a site, tree, or batch with latitude and longitude to see it here."}</p>
             </>
           ) : null}
           {selected ? <RecordSummary feature={selected} /> : !nothingLocated ? <p>Select a marker, a forest, or a record to see its summary.</p> : null}
@@ -134,10 +142,10 @@ export default function MapPage() {
               </button>
             ))}
           </div>
-          {data && data.unlocated.length > 0 ? (
+          {unlocated.length > 0 ? (
             <>
               <h2>No coordinates</h2>
-              {data.unlocated.map((record) => (
+              {unlocated.map((record) => (
                 <p key={record.id}>
                   <Link href={`/${paths[record.kind]}/${record.id}`}>
                     {record.title.startsWith(record.public_code) ? record.title : `${record.public_code} · ${record.title}`}

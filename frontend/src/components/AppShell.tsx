@@ -18,16 +18,13 @@ const fieldLinks = [
   ["/dashboard", "nav.overview"],
   ["/monitoring", "nav.monitoring"],
   ["/farmers", "nav.farmers"],
-  ["/sites", "nav.sites"],
   ["/trees", "nav.trees"],
-  ["/batches", "nav.batches"],
-  ["/forests", "nav.forests"],
+  ["/maintenance", "nav.field"],
+  ["/species", "nav.species"],
   ["/nursery", "nav.nursery"],
-  ["/field", "nav.field"],
   ["/harvest", "nav.harvest"],
   ["/analytics", "nav.analytics"],
   ["/map", "nav.map"],
-  ["/species", "nav.species"],
 ];
 
 const adminLinks = [
@@ -73,7 +70,7 @@ function NavIcon({ path }: { path: string }) {
   if (path === "/messages") return <svg {...common}><path d="M4 5.5h12v8H9l-3.5 3v-3H4v-8Z" /><path d="M7 9h6M7 11.5h4" /></svg>;
   if (path === "/audit") return <svg {...common}><circle cx="10" cy="10" r="6.5" /><path d="M10 6v4l2.5 1.5" /></svg>;
   if (path === "/nursery") return <svg {...common}><path d="M10 17V9" /><path d="M10 10c-2.5 0-4-1.5-4-4 2.5 0 4 1.2 4 3.5C10 7.2 11.5 6 14 6c0 2.5-1.5 4-4 4Z" /><path d="M6 17h8" /></svg>;
-  if (path === "/field") return <svg {...common}><circle cx="10" cy="10" r="6.5" /><circle cx="10" cy="10" r="2" /><path d="M10 3.5v2M16.5 10h-2M10 16.5v-2M3.5 10h2" /></svg>;
+  if (path === "/field" || path === "/maintenance") return <svg {...common}><circle cx="10" cy="10" r="6.5" /><circle cx="10" cy="10" r="2" /><path d="M10 3.5v2M16.5 10h-2M10 16.5v-2M3.5 10h2" /></svg>;
   if (path === "/harvest") return <svg {...common}><path d="M4 7h12l-1 10H5L4 7Z" /><path d="M7 7c.2-2 1.2-3 3-3s2.8 1 3 3M7 10v4M10 10v4M13 10v4" /></svg>;
   return <svg {...common}><circle cx="10" cy="10" r="6.5" /><path d="M10 9v4M10 6.5h.01" /></svg>;
 }
@@ -107,15 +104,17 @@ export function pathAllowed(role: string, pathname: string, _carbonMonitoring?: 
     if (pathname.endsWith("/new") || pathname.includes("/edit")) return false;
     return pathname === "/dashboard" || pathname === "/discover" || pathname === "/map" || pathname === "/trees" || pathname === "/forests" || pathname === "/advice" || /^\/trees\/[^/]+$/.test(pathname) || /^\/forests\/[^/]+$/.test(pathname);
   }
-  if (role === "farmer") {
-    if (pathname === "/farmers" || pathname.startsWith("/farmers/")) return false;
-    if (pathname === "/forests/new" || /^\/forests\/[^/]+\/edit$/.test(pathname)) return false;
+  if (role === "farmer" || role === "field_officer") {
+    if (role === "farmer" && (pathname === "/farmers" || pathname.startsWith("/farmers/"))) return false;
+    if (pathname === "/sites" || pathname.startsWith("/sites/")) return false;
+    if (pathname === "/batches" || pathname === "/batches/new") return false;
+    if (pathname === "/forests" || pathname === "/forests/new") return false;
     return true;
   }
   if (role === "admin") {
     if (pathname === "/forests/new" || /^\/forests\/[^/]+\/edit$/.test(pathname)) return true;
     if (pathname.includes("/edit") || pathname.endsWith("/new")) return false;
-    const hidden = ["/farmers", "/nursery", "/field"];
+    const hidden = ["/farmers", "/nursery", "/field", "/maintenance"];
     return !hidden.some((path) => pathname === path || pathname.startsWith(`${path}/`));
   }
   return true;
@@ -223,10 +222,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { title: "group.institutional" as MessageKey, paths: ["/fmes-preparation"] },
     { title: "group.planting" as MessageKey, paths: user?.role === "admin"
       ? ["/agents", "/sites", "/trees", "/batches", "/forests", "/harvest", "/species"]
-      : ["/agents", "/sites", "/trees", "/batches", "/forests", "/farmers", "/species"] },
+      : ["/agents", "/sites", "/farmers", "/trees", "/batches", "/forests", "/maintenance", "/field", "/species"] },
     { title: "group.care" as MessageKey, paths: user?.role === "admin"
-      ? ["/nursery", "/field", "/carbon"]
-      : ["/nursery", "/field", "/harvest", "/carbon"] },
+      ? ["/nursery", "/carbon"]
+      : ["/nursery", "/harvest", "/carbon"] },
     { title: "group.insights" as MessageKey, paths: ["/analytics", "/messages", "/audit"] },
   ];
   const currentKey = links.find(([href]) => pathname === href || pathname.startsWith(`${href}/`))?.[1];

@@ -600,8 +600,6 @@ class BatchCreate(TreeCreate):
     @model_validator(mode="after")
     def validate_batch(self) -> BatchCreate:
         check_quantity(self.quantity)
-        if self.site_id is None:
-            raise ValueError("Choose a planting site.")
         return self
 
 

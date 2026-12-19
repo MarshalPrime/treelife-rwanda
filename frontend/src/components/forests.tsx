@@ -63,7 +63,7 @@ export function distributionName(value: string) {
 }
 
 function canRegister(role: string | undefined) {
-  return role === "admin" || role === "field_officer";
+  return role === "admin" || role === "field_officer" || role === "farmer";
 }
 
 function forestCenter(boundary: { latitude: number; longitude: number }[]) {
@@ -348,7 +348,7 @@ export function ForestForm({ forestId }: { forestId?: string }) {
   }, [forestId]);
 
   if (!canRegister(user?.role)) {
-    return <Banner tone="error">Only an administrator or field officer can register a forest.</Banner>;
+    return <Banner tone="error">Only an administrator, field officer, or farmer can register a forest.</Banner>;
   }
 
   async function save(event: FormEvent) {
@@ -431,7 +431,7 @@ export function ForestForm({ forestId }: { forestId?: string }) {
           </Field>
           <div className="actions">
             <button className="primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save forest"}</button>
-            <Link className="secondary" href={forestId ? `/forests/${forestId}` : "/forests"}>Cancel</Link>
+            <Link className="secondary" href={forestId ? `/forests/${forestId}` : (user?.role === "field_officer" || user?.role === "farmer" ? "/trees?type=forest" : "/forests")}>Cancel</Link>
           </div>
         </form>
       )}

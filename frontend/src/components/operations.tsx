@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Banner, Field } from "@/components/AppShell";
 import { DashboardView } from "@/components/dashboard-view";
@@ -11,11 +12,11 @@ import { HarvestFeedback, HarvestNotices, HarvestSummary } from "@/components/ha
 import { TreePlace } from "@/components/forms";
 import { RegistrationProgress } from "@/components/registration-progress";
 import "@/components/records-ui.css";
-import { ApiError, api } from "@/lib/api";
+import { ApiError, api, apiFile, apiUpload } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
-import { newRequestId, optionalNumber, todayInput, validateCoordinates } from "@/lib/validation";
-import type { Farmer, Page, PlantingRecord, Site, Species } from "@/lib/types";
+import { newRequestId, optionalNumber, todayInput, validateCoordinates, validateDate } from "@/lib/validation";
+import type { Farmer, FarmerImportPreview, FarmerImportResult, Page, PlantingRecord, Site, Species } from "@/lib/types";
 
 const LocationPicker = dynamic(() => import("@/components/LocationPicker"), {
   ssr: false,
@@ -86,6 +87,11 @@ type FarmerLevel = (typeof farmerAddressLevels)[number][0];
 type FarmerForm = {
   display_name: string;
   phone: string;
+  supplier_type: string;
+  species_name: string;
+  variety_name: string;
+  area_hectares: string;
+  healthy_tree_count: string;
   province: string;
   district: string;
   sector: string;
@@ -98,6 +104,11 @@ type FarmerForm = {
 const emptyFarmerForm: FarmerForm = {
   display_name: "",
   phone: "",
+  supplier_type: "individual",
+  species_name: "",
+  variety_name: "",
+  area_hectares: "",
+  healthy_tree_count: "",
   province: "",
   district: "",
   sector: "",
@@ -107,10 +118,17 @@ const emptyFarmerForm: FarmerForm = {
   household: "",
 };
 
+function supplierTypeLabel(value: string | null | undefined) {
+  if (value === "individual") return "Individual Farmer";
+  if (value === "cooperative") return "Cooperative";
+  return value || "—";
+}
+
 export function FarmersPage() {
   const { canWrite, user } = useAuth();
   const request = useRequestId();
   const [form, setForm] = useState<FarmerForm>(emptyFarmerForm);
+  const [speciesList, setSpeciesList] = useState<Species[]>([]);
   const [placeLists, setPlaceLists] = useState<Record<string, string[]> | null>(null);
   const [useLists, setUseLists] = useState(false);
   const [farmers, setFarmers] = useState<Farmer[]>([]);
@@ -118,6 +136,12 @@ export function FarmersPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [addMode, setAddMode] = useState<"manual" | "upload">("manual");
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<FarmerImportPreview | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false);
 
   function load() {
     api<Farmer[]>("/farmers")
@@ -125,6 +149,12 @@ export function FarmersPage() {
       .catch((caught: Error) => setError(caught.message));
   }
   useEffect(load, []);
+
+  useEffect(() => {
+    api<Species[]>("/species?approved=true")
+      .then((rows) => setSpeciesList([...rows].sort((a, b) => a.common_name.localeCompare(b.common_name))))
+      .catch(() => setSpeciesList([]));
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -171,12 +201,36 @@ export function FarmersPage() {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
+    const areaRaw = form.area_hectares.trim();
+    const treesRaw = form.healthy_tree_count.trim();
+    let areaVal: number | null = null;
+    if (areaRaw) {
+      const parsed = Number(areaRaw);
+      if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100000) {
+        setError("Area (Ha) must be a number between 0 and 100,000.");
+        return;
+      }
+      areaVal = parsed;
+    }
+    let treesVal: number | null = null;
+    if (treesRaw) {
+      if (!/^\d+$/.test(treesRaw)) {
+        setError("Number of healthy trees must be a whole number.");
+        return;
+      }
+      treesVal = Number(treesRaw);
+    }
     try {
       const created = await api<Farmer>("/farmers", {
         method: "POST",
         body: JSON.stringify({
           display_name: form.display_name.trim(),
           phone: form.phone.trim() || null,
+          supplier_type: form.supplier_type || null,
+          species_name: form.species_name.trim() || null,
+          variety_name: form.variety_name.trim() || null,
+          area_hectares: areaVal,
+          healthy_tree_count: treesVal,
           province: form.province.trim() || null,
           district: form.district.trim() || null,
           sector: form.sector.trim() || null,
@@ -198,6 +252,73 @@ export function FarmersPage() {
     }
   }
 
+  async function downloadTemplate() {
+    setError(null);
+    setDownloadingTemplate(true);
+    try {
+      const blob = await apiFile("/farmers/template");
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "treelife-farmers-template.xlsx";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (caught) {
+      setError(message(caught));
+    } finally {
+      setDownloadingTemplate(false);
+    }
+  }
+
+  async function handleFileSelect(file: File | null) {
+    setUploadFile(file);
+    setPreview(null);
+    setError(null);
+    setNotice(null);
+    if (!file) return;
+    setPreviewing(true);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const result = await apiUpload<FarmerImportPreview>("/farmers/import/preview", body);
+      setPreview(result);
+    } catch (caught) {
+      setError(message(caught));
+    } finally {
+      setPreviewing(false);
+    }
+  }
+
+  async function confirmImport() {
+    if (!uploadFile) return;
+    setError(null);
+    setNotice(null);
+    setImporting(true);
+    try {
+      const body = new FormData();
+      body.append("file", uploadFile);
+      const result = await apiUpload<FarmerImportResult>("/farmers/import", body);
+      const skippedText = result.skipped_count > 0 ? ` (${result.skipped_count} skipped)` : "";
+      setNotice(`Imported ${result.created_count} ${result.created_count === 1 ? "farmer" : "farmers"}${skippedText}.`);
+      setUploadFile(null);
+      setPreview(null);
+      setAdding(false);
+      if (result.created[0]) setSelectedId(result.created[0].id);
+      load();
+    } catch (caught) {
+      setError(message(caught));
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  const matchedSpecies = speciesList.find(
+    (item) => item.common_name.toLowerCase() === form.species_name.trim().toLowerCase(),
+  );
+  const availableVarieties = matchedSpecies?.varieties ?? [];
+
   const mine = (user?.role === "field_officer" ? farmers.filter((item) => item.registered_by === user.id) : farmers)
     .slice()
     .sort((left, right) => left.display_name.localeCompare(right.display_name));
@@ -205,12 +326,66 @@ export function FarmersPage() {
   const addForm = (
         <form className="card form" onSubmit={submit}>
           <h2 className="farmer-add-title">Farmer information</h2>
-          <Field label="Name" name="display_name">
-            <input id="display_name" value={form.display_name} onChange={(event) => setForm((current) => ({ ...current, display_name: event.target.value }))} required />
+          <div className="row">
+            <Field label="Name" name="display_name">
+              <input id="display_name" value={form.display_name} onChange={(event) => setForm((current) => ({ ...current, display_name: event.target.value }))} required />
+            </Field>
+            <Field label="Phone" name="phone" help="Optional. Treat this as sensitive contact information.">
+              <input id="phone" value={form.phone} onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))} />
+            </Field>
+          </div>
+          <Field label="Type of supplier / farmer" name="supplier_type" help="Choose whether this is an individual farmer or a cooperative.">
+            <select id="supplier_type" value={form.supplier_type} onChange={(event) => setForm((current) => ({ ...current, supplier_type: event.target.value }))}>
+              <option value="individual">Individual Farmer</option>
+              <option value="cooperative">Cooperative</option>
+            </select>
           </Field>
-          <Field label="Phone" name="phone" help="Optional. Treat this as sensitive contact information.">
-            <input id="phone" value={form.phone} onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))} />
-          </Field>
+          <div className="row">
+            <Field label="Species cultivated" name="species_name" help="Optional. Pick from the list or type a species name.">
+              <input
+                id="species_name"
+                list="farmer-species-options"
+                value={form.species_name}
+                placeholder="e.g. Avocado"
+                onChange={(event) => setForm((current) => ({ ...current, species_name: event.target.value }))}
+              />
+              <datalist id="farmer-species-options">
+                {speciesList.map((item) => <option key={item.id} value={item.common_name} />)}
+              </datalist>
+            </Field>
+            <Field label="Variety" name="variety_name" help="Optional. e.g. Hass.">
+              <input
+                id="variety_name"
+                list="farmer-variety-options"
+                value={form.variety_name}
+                placeholder="e.g. Hass"
+                onChange={(event) => setForm((current) => ({ ...current, variety_name: event.target.value }))}
+              />
+              <datalist id="farmer-variety-options">
+                {availableVarieties.map((item) => <option key={item.id} value={item.name} />)}
+              </datalist>
+            </Field>
+          </div>
+          <div className="row">
+            <Field label="Area (Ha)" name="area_hectares" help="Optional. Cultivated area in hectares.">
+              <input
+                id="area_hectares"
+                inputMode="decimal"
+                value={form.area_hectares}
+                placeholder="e.g. 2.5"
+                onChange={(event) => setForm((current) => ({ ...current, area_hectares: event.target.value }))}
+              />
+            </Field>
+            <Field label="Number of healthy trees" name="healthy_tree_count" help="Optional. Total count of healthy trees.">
+              <input
+                id="healthy_tree_count"
+                inputMode="numeric"
+                value={form.healthy_tree_count}
+                placeholder="e.g. 10000"
+                onChange={(event) => setForm((current) => ({ ...current, healthy_tree_count: event.target.value }))}
+              />
+            </Field>
+          </div>
           {useLists && placeLists ? (
             <div className="row">
               {farmerAddressLevels.map(([level, text], index) => {
@@ -252,6 +427,95 @@ export function FarmersPage() {
         </form>
   );
 
+  const uploadPanel = (
+    <section className="card form" aria-label="Upload farmer document">
+      <div className="page-head">
+        <div>
+          <h2>Upload Excel or CSV list</h2>
+          <p className="help">
+            Upload a spreadsheet using the exact 12 columns below. Documents with changed, missing, or reordered columns are rejected automatically.
+          </p>
+        </div>
+        <button className="secondary" type="button" disabled={downloadingTemplate} onClick={() => void downloadTemplate()}>
+          {downloadingTemplate ? "Downloading…" : "Download template (.xlsx)"}
+        </button>
+      </div>
+      <p className="help">
+        <strong>Required columns:</strong>{" "}
+        <code>NAME | PHONE | Type of Supplier | Species | variety | Area(Ha) | Number of health trees | Province | District | Sector | Cell | Village</code>
+      </p>
+      <Field label="Choose Excel (.xlsx) or CSV (.csv) file" name="farmer_document">
+        <input
+          id="farmer_document"
+          type="file"
+          accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+          onChange={(event) => void handleFileSelect(event.target.files?.[0] ?? null)}
+        />
+      </Field>
+
+      {previewing ? <p className="loading">Validating document structure and reading rows…</p> : null}
+
+      {preview ? (
+        <>
+          <div className="rec-kpis">
+            <div className="rec-kpi"><span>Rows found</span><strong>{preview.total_rows}</strong></div>
+            <div className="rec-kpi"><span>Ready to import</span><strong>{preview.valid_count}</strong></div>
+            <div className="rec-kpi"><span>Skipped / invalid</span><strong>{preview.invalid_count}</strong></div>
+          </div>
+          {preview.rows.length > 0 ? (
+            <div className="table-wrap">
+              <table className="agent-table">
+                <caption>Preview of uploaded farmers</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Row</th>
+                    <th scope="col">Name</th>
+                    <th scope="col">Phone</th>
+                    <th scope="col">Type</th>
+                    <th scope="col">Species / Variety</th>
+                    <th scope="col">Area (Ha)</th>
+                    <th scope="col">Healthy trees</th>
+                    <th scope="col">Location</th>
+                    <th scope="col">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {preview.rows.map((row) => (
+                    <tr key={row.row_number}>
+                      <td>{row.row_number}</td>
+                      <td>{row.display_name ?? "—"}</td>
+                      <td>{row.phone ?? "—"}</td>
+                      <td>{supplierTypeLabel(row.supplier_type)}</td>
+                      <td>{[row.species_name, row.variety_name].filter(Boolean).join(" · ") || "—"}</td>
+                      <td>{row.area_hectares != null ? row.area_hectares : "—"}</td>
+                      <td>{row.healthy_tree_count != null ? row.healthy_tree_count.toLocaleString("en-GB") : "—"}</td>
+                      <td>{[row.province, row.district, row.sector, row.cell, row.village].filter(Boolean).join(", ") || "—"}</td>
+                      <td>{row.valid ? "Ready" : (row.error ?? "Invalid")}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="help">The document structure is valid, but no data rows were found below the header.</p>
+          )}
+        </>
+      ) : null}
+
+      <div className="actions">
+        <button
+          className="primary"
+          type="button"
+          disabled={!preview || preview.valid_count === 0 || importing}
+          onClick={() => void confirmImport()}
+        >
+          {importing ? "Importing…" : `Import ${preview?.valid_count ?? 0} ${preview?.valid_count === 1 ? "farmer" : "farmers"}`}
+        </button>
+        <button className="secondary" type="button" onClick={() => setAdding(false)}>Cancel</button>
+      </div>
+    </section>
+  );
+
   return (
     <div className="page">
       <div className="page-head">
@@ -277,8 +541,32 @@ export function FarmersPage() {
       {error ? <Banner tone="error">{error}</Banner> : null}
       {canWrite && adding ? (
         <div className="farmer-add">
-          <RegistrationProgress step={1} steps={["Farmer Information"]} heading="h2" />
-          {addForm}
+          <div className="rec-tabs" role="tablist" aria-label="How to add farmers">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={addMode === "manual"}
+              className={`rec-tab${addMode === "manual" ? " is-active" : ""}`}
+              onClick={() => { setAddMode("manual"); setError(null); }}
+            >
+              Add one farmer
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={addMode === "upload"}
+              className={`rec-tab${addMode === "upload" ? " is-active" : ""}`}
+              onClick={() => { setAddMode("upload"); setError(null); }}
+            >
+              Upload Excel / CSV
+            </button>
+          </div>
+          {addMode === "manual" ? (
+            <>
+              <RegistrationProgress step={1} steps={["Farmer Information"]} heading="h2" />
+              {addForm}
+            </>
+          ) : uploadPanel}
         </div>
       ) : (
         <FarmerBoard farmers={mine} selectedId={selectedId} onSelect={setSelectedId} />
@@ -599,139 +887,468 @@ export function NurseryPage() {
   );
 }
 
-export function FieldPage() {
+type GrowthRecord = {
+  id: string;
+  public_code: string;
+  tree_id: string | null;
+  batch_id: string | null;
+  target_code: string | null;
+  measured_on: string;
+  height_m: number | null;
+  dbh_cm: number | null;
+  survival_count: number | null;
+  notes: string | null;
+};
+
+type MaintenanceRecord = {
+  id: string;
+  public_code: string;
+  tree_id: string | null;
+  batch_id: string | null;
+  site_id: string | null;
+  target_code: string | null;
+  activity_type: string;
+  performed_on: string;
+  notes: string | null;
+};
+
+const CARE_ACTIVITIES: readonly (readonly [string, string])[] = [
+  ["watering", "Watering"],
+  ["fertilizer", "Fertilizer / Manure"],
+  ["weeding", "Weeding"],
+  ["mulching", "Mulching"],
+  ["pruning", "Pruning"],
+  ["pest_control", "Pest / Disease control"],
+  ["staking", "Staking"],
+  ["environmental", "Environmental care"],
+  ["other", "Other"],
+];
+
+const CARE_AMOUNT_TYPES = new Set(["watering", "fertilizer", "pest_control"]);
+
+function careActivityLabel(value: string) {
+  return CARE_ACTIVITIES.find(([code]) => code === value)?.[1] ?? value.replaceAll("_", " ");
+}
+
+function targetHref(item: { tree_id: string | null; batch_id: string | null }): string | null {
+  if (item.tree_id) return `/trees/${item.tree_id}`;
+  if (item.batch_id) return `/batches/${item.batch_id}`;
+  return null;
+}
+
+export function MaintenancePage() {
   const { canWrite } = useAuth();
   const [trees, setTrees] = useState<PlantingRecord[]>([]);
   const [batches, setBatches] = useState<PlantingRecord[]>([]);
-  const [sites, setSites] = useState<Site[]>([]);
+  const [growthRows, setGrowthRows] = useState<GrowthRecord[]>([]);
+  const [workRows, setWorkRows] = useState<MaintenanceRecord[]>([]);
   const [target, setTarget] = useState("");
+  const [targetFilter, setTargetFilter] = useState("");
+
+  // Care activity form state
+  const [activity, setActivity] = useState("watering");
+  const [workDate, setWorkDate] = useState(todayInput);
+  const [workAmount, setWorkAmount] = useState("");
+  const [workNotes, setWorkNotes] = useState("");
+  const [savingWork, setSavingWork] = useState(false);
+
+  // Growth check-in form state
+  const [growthDate, setGrowthDate] = useState(todayInput);
   const [height, setHeight] = useState("");
-  const [activity, setActivity] = useState("pruning");
-  const [rows, setRows] = useState<string[]>([]);
+  const [dbh, setDbh] = useState("");
+  const [survivalCount, setSurvivalCount] = useState("");
+  const [growthNotes, setGrowthNotes] = useState("");
+  const [savingGrowth, setSavingGrowth] = useState(false);
+
+  // Feed filters
+  const [feedTab, setFeedTab] = useState<"all" | "maintenance" | "growth">("all");
+  const [feedSearch, setFeedSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const growthRequest = useRequestId();
   const workRequest = useRequestId();
 
   function load() {
+    setLoading(true);
     Promise.all([
       api<Page<PlantingRecord>>("/trees?page_size=100"),
       api<Page<PlantingRecord>>("/batches?page_size=100"),
-      api<Page<Site>>("/sites?page_size=100"),
-      api<{ public_code: string; target_code: string | null; height_m: number | null; dbh_cm: number | null }[]>("/growth"),
-      api<{ public_code: string; activity_type: string; target_code: string | null }[]>("/maintenance"),
-    ]).then(([treePage, batchPage, sitePage, growth, work]) => {
-      setTrees(treePage.items);
-      setBatches(batchPage.items);
-      setSites(sitePage.items);
-      const choices = [
-        ...treePage.items.map((item) => `tree:${item.id}`),
-      ];
-      setTarget((current) => current || choices[0] || "");
-      setRows([
-        ...growth.map((item) => `${item.public_code} · ${item.target_code} · height ${item.height_m ?? "—"} m`),
-        ...work.map((item) => `${item.public_code} · ${item.activity_type} · ${item.target_code}`),
-      ]);
-    }).catch((caught: Error) => setError(caught.message));
+      api<GrowthRecord[]>("/growth"),
+      api<MaintenanceRecord[]>("/maintenance"),
+    ])
+      .then(([treePage, batchPage, growth, work]) => {
+        setTrees(treePage.items);
+        setBatches(batchPage.items);
+        setGrowthRows(growth);
+        setWorkRows(work);
+        const firstChoice = treePage.items[0]
+          ? `tree:${treePage.items[0].id}`
+          : batchPage.items[0]
+            ? `batch:${batchPage.items[0].id}`
+            : "";
+        setTarget((current) => current || firstChoice);
+      })
+      .catch((caught: Error) => setError(caught.message))
+      .finally(() => setLoading(false));
   }
   useEffect(load, []);
 
-  const choices: Choice[] = [
-    ...trees.map((item) => ({ id: `tree:${item.id}`, label: `${item.public_code} · ${item.species_common_name}` })),
-    ...batches.map((item) => ({ id: `batch:${item.id}`, label: `${item.public_code} · ${item.species_common_name}` })),
-    ...sites.map((item) => ({ id: `site:${item.id}`, label: `${item.public_code} · ${item.name}` })),
+  const allChoices: Choice[] = [
+    ...trees.map((item) => ({
+      id: `tree:${item.id}`,
+      label: `${item.public_code} · ${item.species_common_name ?? "Tree"}${item.farmer_name ? ` · ${item.farmer_name}` : ""}`,
+    })),
+    ...batches.map((item) => ({
+      id: `batch:${item.id}`,
+      label: `${item.public_code} · ${item.species_common_name ?? "Batch"} (${item.quantity} trees)${item.farmer_name ? ` · ${item.farmer_name}` : ""}`,
+    })),
   ];
 
-  async function saveGrowth(event: React.FormEvent) {
-    event.preventDefault();
-    const [kind, id] = target.split(":");
-    if (kind !== "tree" && kind !== "batch") {
-      setError("Choose a tree or a batch before saving a measurement.");
-      return;
-    }
-    setError(null);
-    try {
-      const created = await api<{ public_code: string }>("/growth", {
-        method: "POST",
-        body: JSON.stringify({
-          tree_id: kind === "tree" ? id : null,
-          batch_id: kind === "batch" ? id : null,
-          measured_on: todayInput(),
-          height_m: height ? Number(height) : null,
-          client_request_id: growthRequest.current(),
-        }),
-      });
-      setNotice(`${created.public_code} saved.`);
-      growthRequest.rotate();
-      load();
-    } catch (caught) {
-      setError(message(caught));
-    }
-  }
+  const filterNeedle = targetFilter.trim().toLowerCase();
+  const filteredChoices = filterNeedle
+    ? allChoices.filter((choice) => choice.label.toLowerCase().includes(filterNeedle) || choice.id === target)
+    : allChoices;
+
+  const isBatchSelected = target.startsWith("batch:");
 
   async function saveWork(event: React.FormEvent) {
     event.preventDefault();
     const [kind, id] = target.split(":");
-    if (kind !== "tree" && kind !== "batch" && kind !== "site") {
-      setError("Choose a tree, batch, or site before saving maintenance.");
+    if (kind !== "tree" && kind !== "batch") {
+      setError("Choose a tree or batch before saving a care activity.");
       return;
     }
+    const dateError = validateDate(workDate, "Activity date");
+    if (dateError) {
+      setError(dateError);
+      return;
+    }
+    const combinedNotes = [
+      CARE_AMOUNT_TYPES.has(activity) && workAmount.trim() ? `Amount: ${workAmount.trim()}` : "",
+      workNotes.trim(),
+    ]
+      .filter(Boolean)
+      .join(". ");
+
     setError(null);
+    setNotice(null);
+    setSavingWork(true);
     try {
       const created = await api<{ public_code: string }>("/maintenance", {
         method: "POST",
         body: JSON.stringify({
           tree_id: kind === "tree" ? id : null,
           batch_id: kind === "batch" ? id : null,
-          site_id: kind === "site" ? id : null,
           activity_type: activity,
-          performed_on: todayInput(),
+          performed_on: workDate,
+          notes: combinedNotes || null,
           client_request_id: workRequest.current(),
         }),
       });
-      setNotice(`${created.public_code} saved.`);
+      setNotice(`${careActivityLabel(activity)} saved (${created.public_code}).`);
+      setWorkAmount("");
+      setWorkNotes("");
       workRequest.rotate();
       load();
     } catch (caught) {
       setError(message(caught));
+    } finally {
+      setSavingWork(false);
     }
   }
 
+  async function saveGrowth(event: React.FormEvent) {
+    event.preventDefault();
+    const [kind, id] = target.split(":");
+    if (kind !== "tree" && kind !== "batch") {
+      setError("Choose a tree or batch before saving a growth check-in.");
+      return;
+    }
+    const dateError = validateDate(growthDate, "Measurement date");
+    if (dateError) {
+      setError(dateError);
+      return;
+    }
+    const heightVal = height.trim() ? Number(height) : null;
+    const dbhVal = dbh.trim() ? Number(dbh) : null;
+    const survivalVal = kind === "batch" && survivalCount.trim() ? Number(survivalCount) : null;
+    if (heightVal === null && dbhVal === null && survivalVal === null) {
+      setError("Enter a height, trunk diameter, or surviving tree count.");
+      return;
+    }
+    if ((heightVal !== null && (!Number.isFinite(heightVal) || heightVal <= 0)) || (dbhVal !== null && (!Number.isFinite(dbhVal) || dbhVal <= 0))) {
+      setError("Height and trunk diameter must be positive numbers.");
+      return;
+    }
+    if (survivalVal !== null && (!Number.isInteger(survivalVal) || survivalVal < 0)) {
+      setError("Surviving tree count must be a whole number (0 or more).");
+      return;
+    }
+
+    setError(null);
+    setNotice(null);
+    setSavingGrowth(true);
+    try {
+      const created = await api<{ public_code: string }>("/growth", {
+        method: "POST",
+        body: JSON.stringify({
+          tree_id: kind === "tree" ? id : null,
+          batch_id: kind === "batch" ? id : null,
+          measured_on: growthDate,
+          height_m: heightVal,
+          dbh_cm: dbhVal,
+          survival_count: survivalVal,
+          notes: growthNotes.trim() || null,
+          client_request_id: growthRequest.current(),
+        }),
+      });
+      setNotice(`Growth check-in saved (${created.public_code}).`);
+      setHeight("");
+      setDbh("");
+      setSurvivalCount("");
+      setGrowthNotes("");
+      growthRequest.rotate();
+      load();
+    } catch (caught) {
+      setError(message(caught));
+    } finally {
+      setSavingGrowth(false);
+    }
+  }
+
+  type FeedEntry =
+    | { kind: "maintenance"; key: string; date: string; code: string; targetCode: string; href: string | null; badge: string; summary: string; notes: string | null }
+    | { kind: "growth"; key: string; date: string; code: string; targetCode: string; href: string | null; badge: string; summary: string; notes: string | null };
+
+  const allFeed: FeedEntry[] = [
+    ...workRows.map((item): FeedEntry => ({
+      kind: "maintenance",
+      key: `work:${item.id}`,
+      date: item.performed_on,
+      code: item.public_code,
+      targetCode: item.target_code ?? "Tree",
+      href: targetHref(item),
+      badge: careActivityLabel(item.activity_type),
+      summary: `Done on ${item.performed_on}`,
+      notes: item.notes,
+    })),
+    ...growthRows.map((item): FeedEntry => {
+      const metrics = [
+        item.height_m != null ? `Height ${item.height_m} m` : null,
+        item.dbh_cm != null ? `Diameter ${item.dbh_cm} cm` : null,
+        item.survival_count != null ? `${item.survival_count} surviving` : null,
+      ].filter(Boolean);
+      return {
+        kind: "growth",
+        key: `growth:${item.id}`,
+        date: item.measured_on,
+        code: item.public_code,
+        targetCode: item.target_code ?? "Tree",
+        href: targetHref(item),
+        badge: "Growth check-in",
+        summary: metrics.length ? `${metrics.join(" · ")} · ${item.measured_on}` : `Measured on ${item.measured_on}`,
+        notes: item.notes,
+      };
+    }),
+  ].sort((left, right) => right.date.localeCompare(left.date) || right.code.localeCompare(left.code));
+
+  const feedNeedle = feedSearch.trim().toLowerCase();
+  const visibleFeed = allFeed.filter((entry) => {
+    if (feedTab !== "all" && entry.kind !== feedTab) return false;
+    if (!feedNeedle) return true;
+    return [entry.code, entry.targetCode, entry.badge, entry.summary, entry.notes ?? ""]
+      .some((part) => part.toLowerCase().includes(feedNeedle));
+  });
+
   return (
-    <div className="page">
-      <h1>Growth and maintenance</h1>
-      <p className="lede">Measure a tree or batch, and record pruning, watering, mulching, pest control, or staking.</p>
+    <div className="page rec-page">
+      <div className="rec-hero">
+        <div className="rec-hero-copy">
+          <span className="rec-eyebrow">Tree care &amp; check-ins</span>
+          <h1>Maintenance</h1>
+          <p className="lede">Log care activities you did on your trees or batches, and track their growth over time.</p>
+        </div>
+        <div className="rec-hero-actions">
+          <div className="rec-kpis">
+            <div className="rec-kpi">
+              <span>Care activities</span>
+              <strong>{workRows.length.toLocaleString("en-GB")}</strong>
+            </div>
+            <div className="rec-kpi">
+              <span>Growth check-ins</span>
+              <strong>{growthRows.length.toLocaleString("en-GB")}</strong>
+            </div>
+          </div>
+          {canWrite ? <Link className="secondary" href="/trees/new">+ New tree</Link> : null}
+        </div>
+      </div>
+
       {notice ? <Banner tone="success">{notice}</Banner> : null}
       {error ? <Banner tone="error">{error}</Banner> : null}
+
       {canWrite ? (
-        <div className="row">
-          <form className="card form" onSubmit={saveGrowth}>
-            <h2>Growth measurement</h2>
-            <SelectField label="Tree or batch" name="growth_target" value={target} options={choices.filter((choice) => !choice.id.startsWith("site:"))} onChange={setTarget} />
-            <Field label="Height in metres" name="height_m"><input id="height_m" value={height} onChange={(event) => setHeight(event.target.value)} /></Field>
-            <button className="primary" type="submit">Save measurement</button>
-          </form>
-          <form className="card form" onSubmit={saveWork}>
-            <h2>Maintenance</h2>
-            <SelectField label="Tree, batch, or site" name="work_target" value={target} options={choices} onChange={setTarget} />
-            <Field label="Activity" name="activity_type">
-              <select id="activity_type" value={activity} onChange={(event) => setActivity(event.target.value)}>
-                <option value="pruning">Pruning</option>
-                <option value="watering">Watering</option>
-                <option value="mulching">Mulching</option>
-                <option value="pest_control">Pest control</option>
-                <option value="staking">Staking</option>
-                <option value="other">Other</option>
-              </select>
-            </Field>
-            <button className="primary" type="submit">Save maintenance</button>
-          </form>
-        </div>
+        allChoices.length === 0 && !loading ? (
+          <section className="card">
+            <p className="help">Register a tree or batch first before logging maintenance or growth.</p>
+            <Link className="primary" href="/trees/new">+ New tree</Link>
+          </section>
+        ) : (
+          <>
+            <section className="card form">
+              <div className="row">
+                <Field label="Find a tree or batch" name="target_filter" help="Search by code, species, or farmer name.">
+                  <input
+                    id="target_filter"
+                    value={targetFilter}
+                    placeholder="e.g. TREE-001 or Avocado"
+                    onChange={(event) => setTargetFilter(event.target.value)}
+                  />
+                </Field>
+                <SelectField label="Tree or batch" name="maintenance_target" value={target} options={filteredChoices} onChange={setTarget} />
+              </div>
+            </section>
+
+            <div className="row">
+              <form className="card form" onSubmit={saveWork}>
+                <h2>Log care activity</h2>
+                <p className="help">Choose what you did to this tree or batch.</p>
+                <div className="maint-activity-grid" role="group" aria-label="Care activity">
+                  {CARE_ACTIVITIES.map(([code, title]) => (
+                    <button
+                      key={code}
+                      type="button"
+                      className={`maint-activity-chip${activity === code ? " is-active" : ""}`}
+                      aria-pressed={activity === code}
+                      onClick={() => setActivity(code)}
+                    >
+                      {title}
+                    </button>
+                  ))}
+                </div>
+                <div className="row">
+                  <Field label="Activity date" name="work_date">
+                    <input id="work_date" type="date" value={workDate} onChange={(event) => setWorkDate(event.target.value)} />
+                  </Field>
+                  {CARE_AMOUNT_TYPES.has(activity) ? (
+                    <Field label="Amount (optional)" name="work_amount" help="e.g. 20 L water or 2 kg compost.">
+                      <input id="work_amount" value={workAmount} maxLength={120} placeholder="Optional" onChange={(event) => setWorkAmount(event.target.value)} />
+                    </Field>
+                  ) : null}
+                </div>
+                <Field label="Notes (optional)" name="work_notes" help="Describe what was done or anything you noticed.">
+                  <textarea id="work_notes" value={workNotes} maxLength={1500} rows={3} onChange={(event) => setWorkNotes(event.target.value)} />
+                </Field>
+                <button className="primary" type="submit" disabled={savingWork}>
+                  {savingWork ? "Saving…" : "Save care activity"}
+                </button>
+              </form>
+
+              <form className="card form" onSubmit={saveGrowth}>
+                <h2>Growth check-in</h2>
+                <p className="help">Record height, trunk size, or how many trees in a batch survived.</p>
+                <Field label="Measurement date" name="growth_date">
+                  <input id="growth_date" type="date" value={growthDate} onChange={(event) => setGrowthDate(event.target.value)} />
+                </Field>
+                <div className="row">
+                  <Field label="Height (m)" name="height_m" help="Optional. e.g. 1.8">
+                    <input id="height_m" inputMode="decimal" value={height} placeholder="e.g. 1.8" onChange={(event) => setHeight(event.target.value)} />
+                  </Field>
+                  <Field label="Trunk diameter (cm)" name="dbh_cm" help="Optional. e.g. 4.5">
+                    <input id="dbh_cm" inputMode="decimal" value={dbh} placeholder="e.g. 4.5" onChange={(event) => setDbh(event.target.value)} />
+                  </Field>
+                </div>
+                {isBatchSelected ? (
+                  <Field label="Surviving trees in batch" name="survival_count" help="Optional. Whole number of living trees counted in this batch.">
+                    <input id="survival_count" inputMode="numeric" value={survivalCount} placeholder="e.g. 24" onChange={(event) => setSurvivalCount(event.target.value)} />
+                  </Field>
+                ) : null}
+                <Field label="Notes (optional)" name="growth_notes">
+                  <textarea id="growth_notes" value={growthNotes} maxLength={1500} rows={3} onChange={(event) => setGrowthNotes(event.target.value)} />
+                </Field>
+                <button className="primary" type="submit" disabled={savingGrowth}>
+                  {savingGrowth ? "Saving…" : "Save growth check-in"}
+                </button>
+              </form>
+            </div>
+          </>
+        )
       ) : null}
-      <SavedList rows={rows} />
+
+      <section className="rec-panel" aria-label="Activity history">
+        <div className="rec-panel-head">
+          <h2>Activity history</h2>
+          <div className="rec-tabs" role="tablist" aria-label="Filter activity history">
+            <button type="button" role="tab" aria-selected={feedTab === "all"} className={`rec-tab${feedTab === "all" ? " is-active" : ""}`} onClick={() => setFeedTab("all")}>
+              <span>All</span><small>{allFeed.length}</small>
+            </button>
+            <button type="button" role="tab" aria-selected={feedTab === "maintenance"} className={`rec-tab${feedTab === "maintenance" ? " is-active" : ""}`} onClick={() => setFeedTab("maintenance")}>
+              <span>Care activities</span><small>{workRows.length}</small>
+            </button>
+            <button type="button" role="tab" aria-selected={feedTab === "growth"} className={`rec-tab${feedTab === "growth" ? " is-active" : ""}`} onClick={() => setFeedTab("growth")}>
+              <span>Growth</span><small>{growthRows.length}</small>
+            </button>
+          </div>
+        </div>
+
+        <div className="rec-toolbar">
+          <div className="rec-search">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <input
+              aria-label="Search activity history"
+              value={feedSearch}
+              onChange={(event) => setFeedSearch(event.target.value)}
+              placeholder="Search code, activity, or notes"
+            />
+          </div>
+          {feedSearch ? (
+            <button type="button" className="secondary rec-btn-sm" onClick={() => setFeedSearch("")}>Clear</button>
+          ) : null}
+        </div>
+
+        {loading ? <p className="loading">Loading activity…</p> : null}
+
+        {!loading && visibleFeed.length === 0 ? (
+          <div className="rec-empty">
+            {feedSearch ? "No matching maintenance or growth records." : "No maintenance or growth activities recorded yet."}
+          </div>
+        ) : null}
+
+        {visibleFeed.length > 0 ? (
+          <div className="rec-scroll">
+            <div className="rec-list">
+              {visibleFeed.map((entry) => (
+                <article key={entry.key} className="rec-row">
+                  <div className="rec-row-main">
+                    <div className="rec-row-info">
+                      <div className="rec-row-title">
+                        {entry.href ? <Link href={entry.href}>{entry.targetCode}</Link> : <strong>{entry.targetCode}</strong>}
+                        <span className="rec-code">{entry.code}</span>
+                      </div>
+                      <div className="rec-row-meta">
+                        <span>{entry.summary}</span>
+                        {entry.notes ? <span>{entry.notes}</span> : null}
+                      </div>
+                    </div>
+                    <div className="rec-row-side">
+                      <span className="rec-badge is-muted">{entry.badge}</span>
+                      {entry.href ? <Link className="secondary rec-btn-sm" href={entry.href}>Open</Link> : null}
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </section>
     </div>
   );
 }
+
+export const FieldPage = MaintenancePage;
 
 const USES = [
   { id: "sold", label: "Sold" },

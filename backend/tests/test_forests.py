@@ -92,6 +92,34 @@ def test_officer_saves_a_forest_and_the_map_shades_it(client, accounts):
     assert updated.json()["area_hectares"] > forest["area_hectares"]
     assert updated.json()["distribution"] == "rows"
 
+    registered = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "SYNTHETIC Forest Farmer",
+            "email": "forest-farmer@test.treelife.local",
+            "password": "farmer-password-123",
+            "role": "farmer",
+        },
+    )
+    assert registered.status_code == 201, registered.text
+    signed_in = client.post(
+        "/api/v1/auth/login",
+        json={"email": "forest-farmer@test.treelife.local", "password": "farmer-password-123"},
+    )
+    assert signed_in.status_code == 200, signed_in.text
+    farmer_headers = {"Authorization": f"Bearer {signed_in.json()['access_token']}"}
+    farmer_created = client.post(
+        "/api/v1/forests",
+        json=_payload(
+            species["id"],
+            name="SYNTHETIC Farmer woodlot",
+            client_request_id="forest-request-farmer",
+        ),
+        headers=farmer_headers,
+    )
+    assert farmer_created.status_code == 201, farmer_created.text
+    assert farmer_created.json()["name"] == "SYNTHETIC Farmer woodlot"
+
 
 def test_a_boundary_needs_three_corners(client, accounts):
     species = make_species(

@@ -28,7 +28,20 @@ describe("workspace navigation", () => {
     expect(pathAllowed("viewer", "/advice")).toBe(true);
     expect(pathAllowed("admin", "/advice")).toBe(true);
     expect(pathAllowed("admin", "/sites/new")).toBe(false);
-    expect(pathAllowed("field_officer", "/sites/new")).toBe(true);
+    expect(pathAllowed("field_officer", "/sites/new")).toBe(false);
+    expect(pathAllowed("field_officer", "/sites")).toBe(false);
+    expect(pathAllowed("field_officer", "/batches")).toBe(false);
+    expect(pathAllowed("field_officer", "/batches/new")).toBe(false);
+    expect(pathAllowed("field_officer", "/batches/batch-1")).toBe(true);
+    expect(pathAllowed("field_officer", "/forests")).toBe(false);
+    expect(pathAllowed("field_officer", "/forests/new")).toBe(false);
+    expect(pathAllowed("field_officer", "/forests/forest-1")).toBe(true);
+    expect(pathAllowed("farmer", "/sites")).toBe(false);
+    expect(pathAllowed("farmer", "/batches")).toBe(false);
+    expect(pathAllowed("farmer", "/forests")).toBe(false);
+    expect(pathAllowed("farmer", "/batches/batch-1")).toBe(true);
+    expect(pathAllowed("farmer", "/forests/forest-1")).toBe(true);
+    expect(pathAllowed("farmer", "/forests/forest-1/edit")).toBe(true);
     expect(linksForRole("admin").map(([path]) => path)).toContain("/agents");
     expect(linksForRole("admin").map(([path]) => path)).toContain("/fmes-preparation");
     expect(linksForRole("field_officer").map(([path]) => path)).not.toContain("/fmes-preparation");
@@ -38,7 +51,23 @@ describe("workspace navigation", () => {
     expect(pathAllowed("admin", "/agents")).toBe(true);
     expect(pathAllowed("field_officer", "/agents")).toBe(false);
     const officerPaths = linksForRole("field_officer").map(([path]) => path);
-    expect(officerPaths.indexOf("/farmers")).toBeLessThan(officerPaths.indexOf("/sites"));
+    expect(officerPaths).not.toContain("/sites");
+    expect(officerPaths).not.toContain("/batches");
+    expect(officerPaths).not.toContain("/forests");
+    expect(officerPaths).toContain("/maintenance");
+    expect(officerPaths.indexOf("/farmers")).toBeLessThan(officerPaths.indexOf("/trees"));
+    expect(officerPaths.indexOf("/trees")).toBeLessThan(officerPaths.indexOf("/maintenance"));
+    expect(officerPaths.indexOf("/maintenance")).toBeLessThan(officerPaths.indexOf("/species"));
+    const farmerPaths = linksForRole("farmer").map(([path]) => path);
+    expect(farmerPaths).not.toContain("/sites");
+    expect(farmerPaths).not.toContain("/batches");
+    expect(farmerPaths).not.toContain("/forests");
+    expect(farmerPaths).toContain("/trees");
+    expect(farmerPaths).toContain("/maintenance");
+    expect(pathAllowed("admin", "/maintenance")).toBe(false);
+    expect(pathAllowed("viewer", "/maintenance")).toBe(false);
+    expect(pathAllowed("farmer", "/maintenance")).toBe(true);
+    expect(pathAllowed("field_officer", "/maintenance")).toBe(true);
     expect(pathAllowed("viewer", "/agents")).toBe(false);
     expect(pathAllowed("field_officer", "/carbon")).toBe(true);
     expect(pathAllowed("field_officer", "/carbon", "approved")).toBe(true);
@@ -61,6 +90,13 @@ describe("workspace navigation", () => {
     expect(screen.getByRole("button", { name: /Advisory AI/ })).toBeInTheDocument();
     expect(screen.getByRole("main")).toHaveAttribute("id", "main");
     expect(screen.getByText("Planting & people")).toBeInTheDocument();
+    const plantingGroup = screen.getByText("Planting & people").closest(".shell-nav-group") as HTMLElement;
+    expect(within(plantingGroup).getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Farmers",
+      "Trees",
+      "Maintenance",
+      "Species",
+    ]);
     expect(screen.getByText("Care & production")).toBeInTheDocument();
   });
 

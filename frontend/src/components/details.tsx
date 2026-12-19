@@ -484,6 +484,7 @@ export function PlantingDetail({ mode }: { mode: "tree" | "batch" }) {
   const [version, setVersion] = useState(0);
   const base = mode === "tree" ? "trees" : "batches";
   const isViewer = user?.role === "viewer";
+  const simplifiedPlanting = user?.role === "field_officer" || user?.role === "farmer";
 
   useEffect(() => {
     let active = true;
@@ -532,7 +533,9 @@ export function PlantingDetail({ mode }: { mode: "tree" | "batch" }) {
   const placeLine = placeParts.filter(Boolean).join(", ") || "—";
 
   const overviewRows = visibleToViewer<[string, React.ReactNode]>([
-    ["Site", record.site_id && !isViewer ? <Link key="site" href={`/sites/${record.site_id}`}>{record.site_name ?? "Open site"}</Link> : (record.site_name ?? "—")],
+    ...(!simplifiedPlanting
+      ? [["Site", record.site_id && !isViewer ? <Link key="site" href={`/sites/${record.site_id}`}>{record.site_name ?? "Open site"}</Link> : (record.site_name ?? "—")] as [string, React.ReactNode]]
+      : []),
     ["Species", `${record.species_common_name ?? "—"} (${record.species_scientific_name ?? "—"})`],
     ["Category", label(record.category)],
     ["Planting date", record.planting_date],
@@ -569,7 +572,7 @@ export function PlantingDetail({ mode }: { mode: "tree" | "batch" }) {
         <nav className="detail-breadcrumb" aria-label="Breadcrumb">
           <Link href="/dashboard">Dashboard</Link>
           <span aria-hidden="true">/</span>
-          <Link href={`/${base}`}>{mode === "tree" ? "Trees" : "Batches"}</Link>
+          <Link href={simplifiedPlanting ? (mode === "batch" ? "/trees?type=batch" : "/trees") : `/${base}`}>{simplifiedPlanting ? "Trees" : mode === "tree" ? "Trees" : "Batches"}</Link>
           <span aria-hidden="true">/</span>
           <code>{record.public_code}</code>
         </nav>
@@ -613,7 +616,7 @@ export function PlantingDetail({ mode }: { mode: "tree" | "batch" }) {
 
         <div className="detail-hero-actions">
           {canWrite ? <Link className="primary" href={`/${base}/${record.id}/edit`}>Edit</Link> : null}
-          {isViewer || !record.site_id ? null : <Link className="secondary" href={`/sites/${record.site_id}`}>Open site</Link>}
+          {isViewer || simplifiedPlanting || !record.site_id ? null : <Link className="secondary" href={`/sites/${record.site_id}`}>Open site</Link>}
           {canWrite ? <button type="button" className="secondary" onClick={() => setShowEvent((open) => !open)}>{mode === "tree" ? t("bio.addHero") : t("bio.logInspection")}</button> : null}
         </div>
       </section>

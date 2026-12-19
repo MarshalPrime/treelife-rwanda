@@ -132,9 +132,13 @@ export function MonitoringCenter() {
   const forestCount = data?.features.filter((feature) => feature.properties.kind === "forest").length ?? 0;
   const countLabel = (value: number) => `${value.toLocaleString("en-GB")}${data?.truncated ? "+" : ""}`;
   const canRecordFieldVisit = user?.role === "field_officer" || user?.role === "farmer";
-  const canCreateMonitoringArea = user?.role === "field_officer" || user?.role === "admin";
-  const fieldAction = canRecordFieldVisit ? { href: "/field", label: "Record a field check" } : { href: "/map", label: "Review field coverage" };
-  const areaAction = canCreateMonitoringArea ? { href: "/forests/new", label: "Add a monitoring area" } : { href: "/forests", label: "View monitoring areas" };
+  const simplifiedPlanting = canRecordFieldVisit;
+  const fieldAction = canRecordFieldVisit ? { href: "/maintenance", label: "Record maintenance" } : { href: "/map", label: "Review field coverage" };
+  const areaAction = simplifiedPlanting
+    ? { href: "/trees/new", label: "Register a planting" }
+    : user?.role === "admin"
+      ? { href: "/forests/new", label: "Add a monitoring area" }
+      : { href: "/forests", label: "View monitoring areas" };
 
   return (
     <div className="page monitoring-page">
@@ -176,7 +180,7 @@ export function MonitoringCenter() {
             <div className="monitoring-section-heading compact"><div><p className="monitoring-eyebrow">Next actions</p><h2 id="queue-heading">Review queue</h2><p className="monitoring-queue-scope">Counts use your access scope; map results may be capped at 2,000 and show a +.</p></div></div>
             <QueueItem label="Located records" value={countLabel(locatedCount)} tone="ready" description="Available on the working map" href="/map" />
             <QueueItem label="Missing locations" value={countLabel(unlocatedCount)} tone={unlocatedCount ? "pending" : "ready"} description={unlocatedCount ? "Add coordinates before imagery review" : data?.truncated ? "Map results are capped; review the full registry" : "No location gaps in your access scope"} href="/map" />
-            <QueueItem label="Forest areas" value={countLabel(forestCount)} tone="neutral" description="Boundaries ready for future imagery" href="/forests" />
+            <QueueItem label="Forest areas" value={countLabel(forestCount)} tone="neutral" description="Boundaries ready for future imagery" href={simplifiedPlanting ? "/trees?type=forest" : "/forests"} />
             <QueueItem label="Satellite alerts" value="Not active" tone="pending" description="Waiting for approved data access" />
             <QueueItem label="Drone captures" value="Not active" tone="neutral" description="Exploration and permissions needed" />
             <div className="monitoring-queue-footer"><strong>{data?.truncated ? "Map results are capped" : "Nothing is hidden"}</strong><p>{data?.truncated ? "These counts are lower bounds because the map returns the first 2,000 matching records. Open the registry for the full paged list." : "When a new source becomes available, its date, quality, and review status will appear beside the field evidence."}</p></div>

@@ -143,6 +143,11 @@ export type Farmer = {
   isibo: string | null;
   household: string | null;
   phone: string | null;
+  supplier_type?: "individual" | "cooperative" | string | null;
+  species_name?: string | null;
+  variety_name?: string | null;
+  area_hectares?: number | null;
+  healthy_tree_count?: number | null;
   notes: string | null;
   data_origin: string;
   registered_by: string | null;
@@ -152,6 +157,38 @@ export type Farmer = {
   tree_count: number;
   trees: { id: string; public_code: string; species_common_name: string | null; planting_date: string; status: string; has_coordinates: boolean }[];
   has_login: boolean;
+};
+
+export type FarmerImportRow = {
+  row_number: number;
+  display_name: string | null;
+  phone: string | null;
+  supplier_type: string | null;
+  species_name: string | null;
+  variety_name: string | null;
+  area_hectares: number | null;
+  healthy_tree_count: number | null;
+  province: string | null;
+  district: string | null;
+  sector: string | null;
+  cell: string | null;
+  village: string | null;
+  valid: boolean;
+  error: string | null;
+};
+
+export type FarmerImportPreview = {
+  total_rows: number;
+  valid_count: number;
+  invalid_count: number;
+  rows: FarmerImportRow[];
+};
+
+export type FarmerImportResult = {
+  created_count: number;
+  skipped_count: number;
+  created: Farmer[];
+  skipped: FarmerImportRow[];
 };
 
 export type Site = {

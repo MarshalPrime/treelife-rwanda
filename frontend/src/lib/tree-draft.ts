@@ -1,10 +1,20 @@
 export type FarmerChoice = "existing" | "new" | "none";
+export type PlantingKind = "tree" | "batch" | "forest";
 export type SeedlingOrigin = "nursery" | "farmer" | "natural" | "other" | "";
 
 export type TreeDraft = {
   step: 1 | 2 | 3 | 4 | 5;
   choice: FarmerChoice;
   farmer_id: string | null;
+  planting_kind: PlantingKind;
+  quantity: string;
+  category: string;
+  forest_name: string;
+  estimated_trees: string;
+  forest_distribution: string;
+  forest_status: string;
+  forest_description: string;
+  forest_boundary: [number, number][];
   species_id: string | null;
   variety_id: string | null;
   seedling_origin: SeedlingOrigin;
@@ -46,6 +56,15 @@ export function emptyDraft(): TreeDraft {
     step: 1,
     choice: "existing",
     farmer_id: null,
+    planting_kind: "tree",
+    quantity: "",
+    category: "",
+    forest_name: "",
+    estimated_trees: "",
+    forest_distribution: "mixed",
+    forest_status: "unknown",
+    forest_description: "",
+    forest_boundary: [],
     species_id: null,
     variety_id: null,
     seedling_origin: "",

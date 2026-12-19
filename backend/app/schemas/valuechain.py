@@ -21,6 +21,18 @@ from app.domain.validation import (
 _PLACE_FIELDS = ("province", "district", "sector", "cell", "village", "isibo", "household")
 
 
+def normalize_supplier_type(value: str | None) -> str | None:
+    cleaned = clean_optional_text(value)
+    if cleaned is None:
+        return None
+    key = " ".join(cleaned.lower().split())
+    if key in {"individual", "individual farmer"}:
+        return "individual"
+    if key in {"cooperative", "co-operative", "coop"}:
+        return "cooperative"
+    raise ValueError("Type of supplier must be 'Individual Farmer' or 'Cooperative'.")
+
+
 class FarmerCreate(BaseModel):
     display_name: str = Field(min_length=1, max_length=200)
     organization_id: uuid.UUID | None = None
@@ -32,6 +44,11 @@ class FarmerCreate(BaseModel):
     isibo: str | None = Field(default=None, max_length=120)
     household: str | None = Field(default=None, max_length=120)
     phone: str | None = Field(default=None, max_length=30)
+    supplier_type: str | None = Field(default=None, max_length=40)
+    species_name: str | None = Field(default=None, max_length=200)
+    variety_name: str | None = Field(default=None, max_length=200)
+    area_hectares: float | None = Field(default=None, ge=0, le=100000)
+    healthy_tree_count: int | None = Field(default=None, ge=0, le=10000000)
     notes: str | None = Field(default=None, max_length=2000)
     client_request_id: str | None = Field(default=None, max_length=80)
 
@@ -43,10 +60,17 @@ class FarmerCreate(BaseModel):
             raise ValueError("Name is required.")
         return cleaned
 
-    @field_validator(*_PLACE_FIELDS, "phone", "notes", "client_request_id")
+    @field_validator(
+        *_PLACE_FIELDS, "phone", "species_name", "variety_name", "notes", "client_request_id"
+    )
     @classmethod
     def clean_text(cls, value: str | None) -> str | None:
         return clean_optional_text(value)
+
+    @field_validator("supplier_type")
+    @classmethod
+    def clean_supplier(cls, value: str | None) -> str | None:
+        return normalize_supplier_type(value)
 
     @model_validator(mode="after")
     def validate_farmer(self) -> FarmerCreate:
@@ -64,6 +88,11 @@ class FarmerUpdate(BaseModel):
     isibo: str | None = Field(default=None, max_length=120)
     household: str | None = Field(default=None, max_length=120)
     phone: str | None = Field(default=None, max_length=30)
+    supplier_type: str | None = Field(default=None, max_length=40)
+    species_name: str | None = Field(default=None, max_length=200)
+    variety_name: str | None = Field(default=None, max_length=200)
+    area_hectares: float | None = Field(default=None, ge=0, le=100000)
+    healthy_tree_count: int | None = Field(default=None, ge=0, le=10000000)
 
     @field_validator("display_name")
     @classmethod
@@ -75,10 +104,15 @@ class FarmerUpdate(BaseModel):
             raise ValueError("Name is required.")
         return cleaned
 
-    @field_validator(*_PLACE_FIELDS, "phone")
+    @field_validator(*_PLACE_FIELDS, "phone", "species_name", "variety_name")
     @classmethod
     def clean_text(cls, value: str | None) -> str | None:
         return clean_optional_text(value)
+
+    @field_validator("supplier_type")
+    @classmethod
+    def clean_supplier(cls, value: str | None) -> str | None:
+        return normalize_supplier_type(value)
 
 
 class ProfileRead(BaseModel):
@@ -121,6 +155,11 @@ class FarmerRead(BaseModel):
     isibo: str | None = None
     household: str | None = None
     phone: str | None
+    supplier_type: str | None = None
+    species_name: str | None = None
+    variety_name: str | None = None
+    area_hectares: float | None = None
+    healthy_tree_count: int | None = None
     notes: str | None
     data_origin: str
     registered_by: uuid.UUID | None = None
@@ -130,6 +169,38 @@ class FarmerRead(BaseModel):
     tree_count: int = 0
     trees: list[FarmerTreeBrief] = []
     has_login: bool = False
+
+
+class FarmerImportRowRead(BaseModel):
+    row_number: int
+    display_name: str | None = None
+    phone: str | None = None
+    supplier_type: str | None = None
+    species_name: str | None = None
+    variety_name: str | None = None
+    area_hectares: float | None = None
+    healthy_tree_count: int | None = None
+    province: str | None = None
+    district: str | None = None
+    sector: str | None = None
+    cell: str | None = None
+    village: str | None = None
+    valid: bool
+    error: str | None = None
+
+
+class FarmerImportPreview(BaseModel):
+    total_rows: int
+    valid_count: int
+    invalid_count: int
+    rows: list[FarmerImportRowRead]
+
+
+class FarmerImportResult(BaseModel):
+    created_count: int
+    skipped_count: int
+    created: list[FarmerRead]
+    skipped: list[FarmerImportRowRead]
 
 
 class FarmerLoginCreate(BaseModel):

@@ -122,7 +122,7 @@ def build_map(
             select(model)
             .options(joinedload(model.site), joinedload(model.species))
             .join(model.species)
-            .join(model.site)
+            .outerjoin(model.site)
         )
         if species_id:
             stmt = stmt.where(model.species_id == species_id)
@@ -131,7 +131,10 @@ def build_map(
         if status:
             stmt = stmt.where(model.status == status)
         if district:
-            stmt = stmt.where(PlantingSite.district.ilike(district.strip()))
+            needle = district.strip()
+            stmt = stmt.where(
+                or_(PlantingSite.district.ilike(needle), model.district.ilike(needle))
+            )
         if farmer_id:
             stmt = stmt.where(
                 or_(
@@ -147,6 +150,7 @@ def build_map(
                 or_(
                     model.public_code.ilike(like),
                     model.notes.ilike(like),
+                    model.district.ilike(like),
                     Species.common_name.ilike(like),
                     PlantingSite.name.ilike(like),
                     PlantingSite.district.ilike(like),

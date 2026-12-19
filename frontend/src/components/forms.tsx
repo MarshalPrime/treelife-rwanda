@@ -333,6 +333,7 @@ export function PlantingForm({
   species,
   farmers = [],
   showFarmerHelp = false,
+  showSite = true,
   initial,
   editing = false,
   onSubmit,
@@ -342,6 +343,7 @@ export function PlantingForm({
   species: Species[];
   farmers?: Farmer[];
   showFarmerHelp?: boolean;
+  showSite?: boolean;
   initial?: Partial<{
     site_id: string | null;
     province: string | null;
@@ -404,6 +406,7 @@ export function PlantingForm({
     event.preventDefault();
     const nextErrors = validatePlanting({
       siteId,
+      requireSite: false,
       speciesId,
       category,
       plantingDate,
@@ -429,7 +432,7 @@ export function PlantingForm({
     setSaving(true);
     try {
       const payload: Record<string, unknown> = {
-        site_id: siteId,
+        site_id: showSite ? (siteId || null) : (initial?.site_id ?? null),
         province: province.trim() || null,
         district: district.trim() || null,
         sector: sector.trim() || null,
@@ -477,12 +480,14 @@ export function PlantingForm({
     <form className="form" onSubmit={handleSubmit} noValidate>
       {formError ? <Banner tone="error">{formError}</Banner> : null}
       {species.length === 0 ? <Banner tone="warning">Add a species before registering a tree or batch.</Banner> : null}
-      <Field label="Planting site" name="site_id" error={errors.site_id}>
-        <select id="site_id" value={siteId} onChange={(event) => setSiteId(event.target.value)} aria-invalid={Boolean(errors.site_id)} aria-describedby={describedBy("site_id", errors.site_id)}>
-          <option value="">Choose a site</option>
-          {sites.filter((site) => site.site_type !== "nursery_holding").map((site) => <option key={site.id} value={site.id}>{site.name} ({site.public_code})</option>)}
-        </select>
-      </Field>
+      {showSite ? (
+        <Field label="Planting site" name="site_id" error={errors.site_id}>
+          <select id="site_id" value={siteId} onChange={(event) => setSiteId(event.target.value)} aria-invalid={Boolean(errors.site_id)} aria-describedby={describedBy("site_id", errors.site_id)}>
+            <option value="">No site</option>
+            {sites.filter((site) => site.site_type !== "nursery_holding").map((site) => <option key={site.id} value={site.id}>{site.name} ({site.public_code})</option>)}
+          </select>
+        </Field>
+      ) : null}
       <TreePlace
         province={province}
         district={district}
@@ -559,7 +564,7 @@ export function PlantingForm({
         <p className="help" id="latitude-help">Filled from the map, or typed here. Leave both empty if this record should not appear on the map.</p>
         {errors.coordinates ? <p className="error-text" id="latitude-error">{errors.coordinates}</p> : null}
       </div>
-      <button className="secondary" type="button" onClick={useSiteCoordinates}>Use site coordinates</button>
+      {showSite ? <button className="secondary" type="button" onClick={useSiteCoordinates}>Use site coordinates</button> : null}
       {showFarmerHelp && !editing ? (
         <fieldset className="role-choice">
           <legend>Farmer you are helping</legend>

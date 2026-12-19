@@ -66,6 +66,8 @@ from app.schemas.valuechain import (
     DistributionCreate,
     DistributionRead,
     FarmerCreate,
+    FarmerImportPreview,
+    FarmerImportResult,
     FarmerLoginCreate,
     FarmerOverview,
     FarmerRead,
@@ -102,6 +104,11 @@ from app.services.discovery import (
     create_interest,
     list_interests,
     update_interest,
+)
+from app.services.farmer_import import (
+    build_farmer_template_xlsx,
+    import_farmer_document,
+    preview_farmer_document,
 )
 from app.services.forecast import collect_forecast
 from app.services.forests import create_forest, get_forest, list_forests, to_read, update_forest
@@ -698,6 +705,11 @@ def _farmer(row, viewer: User) -> FarmerRead:
         isibo=row.isibo,
         household=row.household,
         phone=row.phone,
+        supplier_type=row.supplier_type,
+        species_name=row.species_name,
+        variety_name=row.variety_name,
+        area_hectares=row.area_hectares,
+        healthy_tree_count=row.healthy_tree_count,
         notes=row.notes,
         data_origin=row.data_origin,
         registered_by=row.registered_by,
@@ -770,7 +782,8 @@ def patch_profile(
     if data.get("display_name"):
         user.full_name = data.pop("display_name")
     for key, value in data.items():
-        setattr(user, key, value)
+        if hasattr(user, key):
+            setattr(user, key, value)
     db.commit()
     db.refresh(user)
     return _profile_read(user.full_name, user, user)
@@ -813,6 +826,56 @@ def _own_farmer(db: Session, user: User):
     if farmer is None:
         raise DomainError("Your account is not linked to a household record.", status_code=404)
     return farmer
+
+
+@router.get("/farmers/template")
+def get_farmers_template(_: User = Depends(require_writer)) -> Response:
+    data = build_farmer_template_xlsx()
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": 'attachment; filename="treelife-farmers-template.xlsx"',
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+@router.post("/farmers/import/preview", response_model=FarmerImportPreview)
+async def post_farmers_import_preview(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_writer),
+) -> FarmerImportPreview:
+    raw = await file.read()
+    rows = preview_farmer_document(db, file.filename or "", raw)
+    valid_count = sum(1 for row in rows if row.valid)
+    return FarmerImportPreview(
+        total_rows=len(rows),
+        valid_count=valid_count,
+        invalid_count=len(rows) - valid_count,
+        rows=rows,
+    )
+
+
+@router.post("/farmers/import", response_model=FarmerImportResult, status_code=201)
+async def post_farmers_import(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_writer),
+) -> FarmerImportResult:
+    raw = await file.read()
+    created, skipped = import_farmer_document(db, user, file.filename or "", raw)
+    created_ids = {item.id for item in created}
+    loaded = [item for item in list_farmers(db) if item.id in created_ids]
+    by_id = {item.id: item for item in loaded}
+    ordered = [_farmer(by_id[item.id], user) for item in created if item.id in by_id]
+    return FarmerImportResult(
+        created_count=len(ordered),
+        skipped_count=len(skipped),
+        created=ordered,
+        skipped=skipped,
+    )
 
 
 @router.get("/farmers/me", response_model=FarmerRead)

@@ -6,6 +6,13 @@ import { plantingMethods, soilTypes, terrains, waterSources, yesNoUnknown } from
 import { readDraft, writeDraft } from "@/lib/tree-draft";
 import { todayInput, validateDate } from "@/lib/validation";
 
+const forestConditions = [
+  ["surviving", "Healthy"],
+  ["stressed", "Needs attention"],
+  ["dead", "Dead"],
+  ["unknown", "Not assessed"],
+] as const;
+
 function Choices({
   name,
   label,
@@ -40,7 +47,10 @@ export function TreePlantingStep({
   onContinue: () => void;
   onPhoto: (file: File | null) => void;
 }) {
-  const draft = readDraft();
+  const [draft] = useState(readDraft);
+  const isForest = draft.planting_kind === "forest";
+  const [forestStatus, setForestStatus] = useState(draft.forest_status || "unknown");
+  const [forestDescription, setForestDescription] = useState(draft.forest_description);
   const [date, setDate] = useState(draft.planting_date || todayInput());
   const [approximate, setApproximate] = useState(draft.planting_date_approximate);
   const [method, setMethod] = useState(draft.planting_method);
@@ -56,6 +66,12 @@ export function TreePlantingStep({
   const [error, setError] = useState<string | null>(null);
 
   function payload() {
+    if (isForest) {
+      return {
+        forest_status: forestStatus,
+        forest_description: forestDescription,
+      };
+    }
     return {
       planting_date: date,
       planting_date_approximate: approximate,
@@ -79,6 +95,11 @@ export function TreePlantingStep({
 
   function save(event: React.FormEvent) {
     event.preventDefault();
+    if (isForest) {
+      writeDraft({ ...payload(), step: 5 });
+      onContinue();
+      return;
+    }
     const dateError = validateDate(date, "Planting date");
     if (dateError) {
       setError(dateError);
@@ -94,6 +115,44 @@ export function TreePlantingStep({
     }
     writeDraft({ ...payload(), step: 5 });
     onContinue();
+  }
+
+  if (isForest) {
+    return (
+      <>
+        {error ? <Banner tone="error">{error}</Banner> : null}
+        <form className="card form" onSubmit={save}>
+          <Field label="Stand condition" name="forest_status">
+            <select id="forest_status" value={forestStatus} onChange={(event) => setForestStatus(event.target.value)}>
+              {forestConditions.map(([id, text]) => (
+                <option key={id} value={id}>{text}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Description and planting notes" name="forest_description" help="Optional notes on soil, terrain, or how this stand was established.">
+            <textarea
+              id="forest_description"
+              value={forestDescription}
+              maxLength={2000}
+              rows={4}
+              onChange={(event) => setForestDescription(event.target.value)}
+            />
+          </Field>
+          <Field label="Planting photo" name="planting_photo" help="Optional. Shown on the review screen.">
+            <input
+              id="planting_photo"
+              type="file"
+              accept="image/*"
+              onChange={(event) => onPhoto(event.target.files?.[0] ?? null)}
+            />
+          </Field>
+          <div className="actions">
+            <button className="secondary" type="button" onClick={back}>Back</button>
+            <button className="primary" type="submit">Save and continue</button>
+          </div>
+        </form>
+      </>
+    );
   }
 
   return (
@@ -119,7 +178,7 @@ export function TreePlantingStep({
           </Field>
         ) : null}
         <fieldset className="role-choice">
-          <legend>Site and soil conditions</legend>
+          <legend>Land and soil conditions</legend>
           <p className="help">Optional.</p>
           <Choices name="soil_type" label="Soil type" value={soil} options={soilTypes} onChange={setSoil} />
           <Choices name="terrain" label="Terrain / slope" value={terrain} options={terrains} onChange={setTerrain} />

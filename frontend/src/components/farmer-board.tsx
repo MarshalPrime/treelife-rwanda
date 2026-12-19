@@ -17,6 +17,12 @@ const shortDate = (value: string) => new Date(`${value.slice(0, 10)}T00:00:00`).
 
 type FarmerTree = Farmer["trees"][number] & { farmer: string; place: string };
 
+function supplierLabel(value: string | null | undefined) {
+  if (value === "individual") return "Individual Farmer";
+  if (value === "cooperative") return "Cooperative";
+  return null;
+}
+
 function initials(name: string) {
   const parts = name.split(/\s+/).filter(Boolean);
   return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase() || "F";
@@ -222,7 +228,14 @@ export function FarmerBoard({
                           <span className="agent-mark" aria-hidden="true">{initials(farmer.display_name)}</span>
                           <span>
                             {farmer.display_name}
-                            <small>{placeOf(farmer)}{farmer.public_code ? ` · ${farmer.public_code}` : ""}</small>
+                            <small>
+                              {[
+                                supplierLabel(farmer.supplier_type),
+                                placeOf(farmer),
+                                farmer.species_name ? [farmer.species_name, farmer.variety_name].filter(Boolean).join(" · ") : null,
+                                farmer.public_code || null,
+                              ].filter(Boolean).join(" · ")}
+                            </small>
                           </span>
                         </button>
                       </th>
@@ -259,6 +272,18 @@ export function FarmerBoard({
         <h2>{selected ? selected.display_name : "Places"}</h2>
         {selected ? (
           <>
+            {supplierLabel(selected.supplier_type) ? <p><strong>Type:</strong> {supplierLabel(selected.supplier_type)}</p> : null}
+            {selected.species_name || selected.variety_name ? (
+              <p><strong>Cultivates:</strong> {[selected.species_name, selected.variety_name].filter(Boolean).join(" · ")}</p>
+            ) : null}
+            {selected.area_hectares != null || selected.healthy_tree_count != null ? (
+              <p>
+                {[
+                  selected.area_hectares != null ? `Area: ${selected.area_hectares} ha` : null,
+                  selected.healthy_tree_count != null ? `Healthy trees: ${number(selected.healthy_tree_count)}` : null,
+                ].filter(Boolean).join(" · ")}
+              </p>
+            ) : null}
             <p>{addressOf(selected).length ? addressOf(selected).join(", ") : "No address recorded."}</p>
             {selected.phone ? <p className="help">Phone: {selected.phone}. Treat this as sensitive contact information.</p> : <p className="help">No phone recorded.</p>}
             {selected.notes ? <p>{selected.notes}</p> : null}

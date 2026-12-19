@@ -85,6 +85,7 @@ export function validateSite(input: {
 
 export function validatePlanting(input: {
   siteId: string;
+  requireSite?: boolean;
   speciesId: string;
   category: string;
   plantingDate: string;
@@ -93,7 +94,7 @@ export function validatePlanting(input: {
   quantity?: string;
 }): FieldErrors {
   const errors: FieldErrors = {};
-  if (!input.siteId) errors.site_id = "Choose a planting site.";
+  if (input.requireSite && !input.siteId) errors.site_id = "Choose a planting site.";
   if (!input.speciesId) errors.species_id = "Choose a species.";
   if (!CATEGORIES.has(input.category)) errors.category = "Choose a category.";
   const plantingDate = validateDate(input.plantingDate, "Planting date");

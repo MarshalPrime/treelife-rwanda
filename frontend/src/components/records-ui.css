@@ -91,6 +91,73 @@
   font-size: 1.15rem;
 }
 
+.rec-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rec-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 0.84rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.rec-tab:hover {
+  border-color: var(--green-2);
+}
+
+.rec-tab.is-active {
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
+}
+
+.rec-tab small {
+  font-size: 0.76rem;
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+}
+
+.maint-activity-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.maint-activity-chip {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.maint-activity-chip:hover {
+  border-color: var(--green-2);
+}
+
+.maint-activity-chip.is-active {
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
+}
+
 .rec-grid-2 {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr);

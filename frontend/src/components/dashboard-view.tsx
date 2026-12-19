@@ -826,7 +826,7 @@ export function DashboardView({ mode = "dashboard" }: { mode?: "dashboard" | "re
         {mode === "report" ? <p className="lede">{t("dash.reportLede")}</p> : viewer ? <p className="lede">Explore the trees and species recorded across Rwanda.</p> : null}
       </div>
       <div className="dashboard-quick-actions">
-        {writer ? <><Link className="primary" href="/trees/new">+ {t("dash.registerTree")}</Link><Link className="secondary" href="/batches/new">{t("reg.registerBatch")}</Link><Link className="secondary" href="/sites/new">{t("dash.addSite")}</Link></> : viewer ? <Link className="primary" href="/trees">{t("dash.browse")}</Link> : role === "admin" ? <>{mode === "report" ? <Link className="secondary" href="/dashboard">{t("nav.overview")}</Link> : <Link className="secondary" href="/analytics">{t("nav.reports")}</Link>}<Link className="secondary" href="/audit">{t("nav.audit")}</Link></> : null}
+        {writer ? <Link className="primary" href="/trees/new">+ {t("dash.registerTree")}</Link> : viewer ? <Link className="primary" href="/trees">{t("dash.browse")}</Link> : role === "admin" ? <>{mode === "report" ? <Link className="secondary" href="/dashboard">{t("nav.overview")}</Link> : <Link className="secondary" href="/analytics">{t("nav.reports")}</Link>}<Link className="secondary" href="/audit">{t("nav.audit")}</Link></> : null}
       </div>
     </div>
 
@@ -877,7 +877,7 @@ export function DashboardView({ mode = "dashboard" }: { mode?: "dashboard" | "re
                 <DashboardKpi label="Survival rate" value={displaySummary.survival_percent == null ? "Not assessed" : `${displaySummary.survival_percent}%`} hint={`${number(displaySummary.checked_trees)} checked`} />
                 <DashboardKpi label="Death rate" value={displaySummary.checked_trees === 0 ? "Not assessed" : `${Math.round(100 * (displaySummary.checked_trees - displaySummary.surviving_trees) / displaySummary.checked_trees)}%`} hint={`${number(Math.max(0, displaySummary.checked_trees - displaySummary.surviving_trees))} not surviving`} />
                 {role !== "farmer" ? <DashboardKpi label={role === "field_officer" ? "Farmers helped" : "Farmers"} value={number(displaySummary.farmers)} hint="Current scope" /> : null}
-                <DashboardKpi label="Planting sites" value={number(displaySummary.sites)} hint="Current sites" />
+                {writer ? null : <DashboardKpi label="Planting sites" value={number(displaySummary.sites)} hint="Current sites" />}
                 <DashboardKpi label="Harvest" value={`${number(displaySummary.harvested_kg ?? 0)} kg`} hint="Selected period" />
                 <DashboardKpi label="Sales" value={`${number(displaySummary.sales_rwf ?? 0)} RWF`} hint="Selected period" />
               </>}
@@ -919,7 +919,7 @@ export function DashboardView({ mode = "dashboard" }: { mode?: "dashboard" | "re
               <div className="recent-audit-scroll">
                 <div className="recent-audit-head" aria-hidden="true">
                   <span>Planting</span>
-                  <span>{viewer ? "Status" : "Site"}</span>
+                  <span>{viewer || writer ? "Status" : "Site"}</span>
                   <span className="is-right">Planted</span>
                 </div>
                 <ul className="recent-audit-list">
@@ -929,7 +929,7 @@ export function DashboardView({ mode = "dashboard" }: { mode?: "dashboard" | "re
                     const fullDate = dateLabel(row.planting_date);
                     const age = plantedAge(row.planting_date);
                     const tooltip = (
-                      viewer
+                      viewer || writer
                         ? [row.title, qty, health.label, fullDate, age]
                         : [row.title, row.public_code, qty, row.site_name, health.label, fullDate, age]
                     ).filter(Boolean).join(" · ");
@@ -942,7 +942,7 @@ export function DashboardView({ mode = "dashboard" }: { mode?: "dashboard" | "re
                           {row.quantity > 1 ? <span className="recent-audit-qty">×{number(row.quantity)}</span> : null}
                         </span>
                         <span className="recent-audit-context">
-                          {viewer ? health.label : (row.site_name ?? "—")}
+                          {viewer || writer ? health.label : (row.site_name ?? "—")}
                         </span>
                         <span className="recent-audit-date">
                           <time dateTime={row.planting_date || undefined}>{shortDate(row.planting_date)}</time>
@@ -974,7 +974,7 @@ export function DashboardView({ mode = "dashboard" }: { mode?: "dashboard" | "re
           </section>
         </div>
 
-        {!viewer ? <FollowUpPanel items={response.attention} missingCoordinatesCount={displaySummary.records_missing_coordinates} /> : null}
+        {!viewer ? <FollowUpPanel items={writer ? response.attention.filter((item) => item.kind !== "site") : response.attention} missingCoordinatesCount={displaySummary.records_missing_coordinates} /> : null}
 
         <section className="card report-map-card">
           <div className="compact-panel-head">

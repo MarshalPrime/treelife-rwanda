@@ -196,7 +196,18 @@ export function TreeFarmerStep({ onContinue }: { onContinue: () => void }) {
             body: JSON.stringify({ ...body, client_request_id: requestId.current }),
           })
         : await api<Farmer>(`/farmers/${selectedId}`, { method: "PATCH", body: JSON.stringify(body) });
-      writeDraft({ choice: "existing", farmer_id: savedFarmer.id, step: 2 });
+      writeDraft({
+        choice: "existing",
+        farmer_id: savedFarmer.id,
+        province: savedFarmer.province ?? "",
+        district: savedFarmer.district ?? "",
+        sector: savedFarmer.sector ?? "",
+        cell: savedFarmer.cell ?? "",
+        village: savedFarmer.village ?? "",
+        isibo: savedFarmer.isibo ?? "",
+        household: savedFarmer.household ?? "",
+        step: 2,
+      });
       setFarmers((current) => {
         const rest = current.filter((item) => item.id !== savedFarmer.id);
         return [savedFarmer, ...rest];

@@ -527,8 +527,6 @@ def _create_planted_record(
     if existing is not None:
         return existing.id, True
     site = require_site(db, payload.site_id) if payload.site_id is not None else None
-    if site is None and model is not IndividualTree:
-        raise DomainError("Planting site is required.", field="site_id")
     require_species(db, payload.species_id)
     check_historical_date(payload.planting_date, "Planting date")
     from app.services.valuechain import farmer_for_user, require_farmer
@@ -584,7 +582,7 @@ def _create_planted_record(
     )
     if (
         own is not None
-        and model is IndividualTree
+        and model in (IndividualTree, PlantingBatch)
         and not any(
             getattr(payload, name)
             for name in ("province", "district", "sector", "cell", "village", "isibo", "household")
@@ -650,9 +648,7 @@ def _update_planted(
     entity_type: str,
 ) -> list[str]:
     data = payload.model_dump(exclude_unset=True)
-    if "site_id" in data:
-        if data["site_id"] is None:
-            raise DomainError("Planting site is required.", field="site_id")
+    if "site_id" in data and data["site_id"] is not None:
         require_site(db, data["site_id"])
     if "species_id" in data:
         if data["species_id"] is None:
@@ -716,6 +712,7 @@ def _planted_filters(
             or_(
                 model.public_code.ilike(like),
                 model.notes.ilike(like),
+                model.district.ilike(like),
                 Species.common_name.ilike(like),
                 Species.scientific_name.ilike(like),
                 PlantingSite.name.ilike(like),
@@ -748,12 +745,12 @@ def _list_planted(
         status=status,
         has_coordinates=has_coordinates,
     )
-    stmt = select(model).options(*loads).join(model.species).join(model.site)
+    stmt = select(model).options(*loads).join(model.species).outerjoin(model.site)
     count_stmt = (
         select(func.count(func.distinct(model.id)))
         .select_from(model)
         .join(model.species)
-        .join(model.site)
+        .outerjoin(model.site)
     )
     for condition in filters:
         stmt = stmt.where(condition)

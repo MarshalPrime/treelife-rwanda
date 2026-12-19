@@ -67,10 +67,14 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
 
 
 def require_forest_writer(user: User = Depends(get_current_user)) -> User:
-    if user.role not in {UserRole.admin.value, UserRole.field_officer.value}:
+    if user.role not in {
+        UserRole.admin.value,
+        UserRole.field_officer.value,
+        UserRole.farmer.value,
+    }:
         raise HTTPException(
             status_code=403,
-            detail="Only an administrator or field officer can register a forest.",
+            detail="Only an administrator, field officer, or farmer can register a forest.",
         )
     return user
 
