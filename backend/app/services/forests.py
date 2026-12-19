@@ -14,6 +14,7 @@ from app.models.entities import DataOrigin, Forest, Species, User
 from app.schemas.forests import ForestCreate, ForestPoint, ForestRead
 from app.services.common import allocate_code, find_by_request_id, utcnow, write_audit
 from app.services.registration import _commit
+from app.services.scoping import forest_scope, is_full_scope, require_forest_access
 
 
 def _clean_ring(points: list[ForestPoint]) -> list[list[float]]:
@@ -147,6 +148,7 @@ def update_forest(db: Session, user: User, forest_id: uuid.UUID, payload: Forest
     row = _loaded(db, forest_id)
     if row is None:
         raise DomainError("Forest was not found.", status_code=404)
+    require_forest_access(user, row)
     _require_species(db, payload.species_id)
     row.name = payload.name or row.name
     row.species_id = payload.species_id
@@ -169,10 +171,11 @@ def update_forest(db: Session, user: User, forest_id: uuid.UUID, payload: Forest
     return _loaded(db, row.id) or row
 
 
-def get_forest(db: Session, forest_id: uuid.UUID) -> Forest:
+def get_forest(db: Session, forest_id: uuid.UUID, user: User | None = None) -> Forest:
     row = _loaded(db, forest_id)
     if row is None:
         raise DomainError("Forest was not found.", status_code=404)
+    require_forest_access(user, row)
     return row
 
 
@@ -186,8 +189,11 @@ def list_forests(
     district: str | None,
     page: int,
     page_size: int,
+    user: User | None = None,
 ) -> tuple[list[Forest], int]:
     stmt = select(Forest).options(joinedload(Forest.species), joinedload(Forest.registrar))
+    if not is_full_scope(user):
+        stmt = stmt.where(forest_scope(user))
     if distribution:
         stmt = stmt.where(Forest.distribution == distribution)
     if status:

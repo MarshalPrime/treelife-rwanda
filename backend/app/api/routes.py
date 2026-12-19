@@ -342,7 +342,7 @@ def get_sites(
     organization_id: uuid.UUID | None = None,
     has_coordinates: bool | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ) -> Page[SiteRead]:
     rows, total = list_sites(
         db,
@@ -354,6 +354,7 @@ def get_sites(
         district=district,
         organization_id=organization_id,
         has_coordinates=has_coordinates,
+        user=user,
     )
     return Page(
         items=[site_to_read(row) for row in rows],
@@ -379,9 +380,9 @@ def post_site(
 def get_site_by_id(
     site_id: uuid.UUID,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ) -> SiteRead:
-    return site_to_read(get_site(db, site_id))
+    return site_to_read(get_site(db, site_id, user=user))
 
 
 @router.patch("/sites/{site_id}", response_model=SiteRead)
@@ -427,10 +428,11 @@ def get_trees(
     status: str | None = Query(default=None, max_length=32),
     has_coordinates: bool | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ) -> Page[TreeRead]:
     rows, total = list_trees(
         db,
+        user=user,
         **_planted_filters(
             q, site_id, species_id, category, status, has_coordinates, page, page_size
         ),
@@ -468,9 +470,9 @@ def get_tree_biography(
 def get_tree_by_id(
     tree_id: uuid.UUID,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ) -> TreeRead:
-    return tree_to_read(get_tree(db, tree_id))
+    return tree_to_read(get_tree(db, tree_id, user=user))
 
 
 @router.patch("/trees/{tree_id}", response_model=TreeRead)
@@ -494,10 +496,11 @@ def get_batches(
     status: str | None = Query(default=None, max_length=32),
     has_coordinates: bool | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ) -> Page[BatchRead]:
     rows, total = list_batches(
         db,
+        user=user,
         **_planted_filters(
             q, site_id, species_id, category, status, has_coordinates, page, page_size
         ),
@@ -526,9 +529,9 @@ def post_batch(
 def get_batch_by_id(
     batch_id: uuid.UUID,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ) -> BatchRead:
-    return batch_to_read(get_batch(db, batch_id))
+    return batch_to_read(get_batch(db, batch_id, user=user))
 
 
 @router.patch("/batches/{batch_id}", response_model=BatchRead)
@@ -549,7 +552,7 @@ def get_events(
     batch_id: uuid.UUID | None = None,
     site_id: uuid.UUID | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ) -> Page[EventRead]:
     rows, total = list_events(
         db,
@@ -558,6 +561,7 @@ def get_events(
         tree_id=tree_id,
         batch_id=batch_id,
         site_id=site_id,
+        user=user,
     )
     return Page(
         items=[event_to_read(row) for row in rows],
@@ -589,7 +593,7 @@ def get_forests(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=50),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ) -> Page[ForestRead]:
     rows, total = list_forests(
         db,
@@ -600,6 +604,7 @@ def get_forests(
         district=district,
         page=page,
         page_size=page_size,
+        user=user,
     )
     return Page(items=[to_read(row) for row in rows], total=total, page=page, page_size=page_size)
 
@@ -620,9 +625,9 @@ def post_forest(
 def get_one_forest(
     forest_id: uuid.UUID,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ) -> ForestRead:
-    return to_read(get_forest(db, forest_id))
+    return to_read(get_forest(db, forest_id, user=user))
 
 
 @router.put("/forests/{forest_id}", response_model=ForestRead)
@@ -652,10 +657,12 @@ def get_map(
     # the dashboard. Never rely on the browser hiding a farmer or officer's
     # filters: enforce the scope before building GeoJSON. An officer may still
     # narrow that scope to one household.
+    forest_registered_by: uuid.UUID | None = None
     if user.role == "field_officer":
         entered_by = user.id
     elif user.role == "farmer":
         entered_by = None
+        forest_registered_by = user.id
         farmer_id = db.scalar(select(Farmer.id).where(Farmer.user_id == user.id))
         if farmer_id is None:
             return MapResponse(features=[], unlocated=[], truncated=False)
@@ -670,6 +677,7 @@ def get_map(
         district=district,
         farmer_id=farmer_id,
         entered_by=entered_by,
+        forest_registered_by=forest_registered_by,
     )
     if user.role == "viewer":
         # Public map labels should not disclose household names or exact
@@ -906,7 +914,7 @@ def patch_my_farmer(
 def get_farmers(
     db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ) -> list[FarmerRead]:
-    return [_farmer(row, user) for row in list_farmers(db)]
+    return [_farmer(row, user) for row in list_farmers(db, user=user)]
 
 
 @router.post("/farmers", response_model=FarmerRead, status_code=201)
@@ -987,7 +995,7 @@ def post_lot(
 
 @router.get("/distributions", response_model=list[DistributionRead])
 def get_distributions(
-    db: Session = Depends(get_db), _: User = Depends(get_current_user)
+    db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ) -> list[DistributionRead]:
     return [
         DistributionRead(
@@ -1004,7 +1012,7 @@ def get_distributions(
             notes=row.notes,
             data_origin=row.data_origin,
         )
-        for row in list_distributions(db)
+        for row in list_distributions(db, user=user)
     ]
 
 
@@ -1017,7 +1025,7 @@ def post_distribution(
 ) -> DistributionRead:
     row, replay = create_distribution(db, user, payload)
     mark_created(response, replay)
-    return next(item for item in get_distributions(db) if item.id == row.id)
+    return next(item for item in get_distributions(db, user) if item.id == row.id)
 
 
 def _target_code(row) -> str | None:
@@ -1032,7 +1040,7 @@ def _target_code(row) -> str | None:
 
 @router.get("/growth", response_model=list[GrowthRead])
 def get_growth(
-    db: Session = Depends(get_db), _: User = Depends(get_current_user)
+    db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ) -> list[GrowthRead]:
     return [
         GrowthRead(
@@ -1048,7 +1056,7 @@ def get_growth(
             notes=row.notes,
             data_origin=row.data_origin,
         )
-        for row in list_growth(db)
+        for row in list_growth(db, user=user)
     ]
 
 
@@ -1061,12 +1069,12 @@ def post_growth(
 ) -> GrowthRead:
     row, replay = create_growth(db, user, payload)
     mark_created(response, replay)
-    return next(item for item in get_growth(db) if item.id == row.id)
+    return next(item for item in get_growth(db, user) if item.id == row.id)
 
 
 @router.get("/maintenance", response_model=list[MaintenanceRead])
 def get_maintenance(
-    db: Session = Depends(get_db), _: User = Depends(get_current_user)
+    db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ) -> list[MaintenanceRead]:
     return [
         MaintenanceRead(
@@ -1081,7 +1089,7 @@ def get_maintenance(
             notes=row.notes,
             data_origin=row.data_origin,
         )
-        for row in list_maintenance(db)
+        for row in list_maintenance(db, user=user)
     ]
 
 
@@ -1094,12 +1102,12 @@ def post_maintenance(
 ) -> MaintenanceRead:
     row, replay = create_maintenance(db, user, payload)
     mark_created(response, replay)
-    return next(item for item in get_maintenance(db) if item.id == row.id)
+    return next(item for item in get_maintenance(db, user) if item.id == row.id)
 
 
 @router.get("/harvests", response_model=list[HarvestRead])
 def get_harvests(
-    db: Session = Depends(get_db), _: User = Depends(get_current_user)
+    db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ) -> list[HarvestRead]:
     return [
         HarvestRead(
@@ -1115,7 +1123,7 @@ def get_harvests(
             notes=row.notes,
             data_origin=row.data_origin,
         )
-        for row in list_harvests(db)
+        for row in list_harvests(db, user=user)
     ]
 
 
@@ -1128,11 +1136,13 @@ def post_harvest(
 ) -> HarvestRead:
     row, replay = create_harvest(db, user, payload)
     mark_created(response, replay)
-    return next(item for item in get_harvests(db) if item.id == row.id)
+    return next(item for item in get_harvests(db, user) if item.id == row.id)
 
 
 @router.get("/sales", response_model=list[SaleRead])
-def get_sales(db: Session = Depends(get_db), _: User = Depends(get_current_user)) -> list[SaleRead]:
+def get_sales(
+    db: Session = Depends(get_db), user: User = Depends(get_current_user)
+) -> list[SaleRead]:
     return [
         SaleRead(
             id=row.id,
@@ -1148,7 +1158,7 @@ def get_sales(db: Session = Depends(get_db), _: User = Depends(get_current_user)
             notes=row.notes,
             data_origin=row.data_origin,
         )
-        for row in list_sales(db)
+        for row in list_sales(db, user=user)
     ]
 
 
@@ -1161,7 +1171,7 @@ def post_sale(
 ) -> SaleRead:
     row, replay = create_sale(db, user, payload)
     mark_created(response, replay)
-    return next(item for item in get_sales(db) if item.id == row.id)
+    return next(item for item in get_sales(db, user) if item.id == row.id)
 
 
 @router.get("/harvest-offers", response_model=list[HarvestOffer])
@@ -1209,16 +1219,16 @@ def get_harvest_forecast(
 
 @router.get("/harvests/overview", response_model=HarvestOverview)
 def get_harvest_overview(
-    db: Session = Depends(get_db), _: User = Depends(get_current_user)
+    db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ) -> HarvestOverview:
-    return harvest_overview(db)
+    return harvest_overview(db, user=user)
 
 
 @router.get("/harvest-feedback", response_model=list[HarvestFeedbackRead])
 def get_harvest_feedback(
-    db: Session = Depends(get_db), _: User = Depends(get_current_user)
+    db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ) -> list[HarvestFeedbackRead]:
-    return list_feedback(db)
+    return list_feedback(db, user=user)
 
 
 @router.post("/harvest-feedback", response_model=HarvestFeedbackRead, status_code=201)
@@ -1230,19 +1240,19 @@ def post_harvest_feedback(
 ) -> HarvestFeedbackRead:
     row, replay = create_feedback(db, user, payload)
     mark_created(response, replay)
-    return next(item for item in list_feedback(db) if item.id == row.id)
+    return next(item for item in list_feedback(db, user=user) if item.id == row.id)
 
 
 @router.get("/harvest-notices", response_model=list[HarvestNoticeRead])
 def get_harvest_notices(
-    db: Session = Depends(get_db), _: User = Depends(require_attention)
+    db: Session = Depends(get_db), user: User = Depends(require_attention)
 ) -> list[HarvestNoticeRead]:
-    return list_notices(db)
+    return list_notices(db, user=user)
 
 
 @router.get("/advisories", response_model=list[AdvisoryRead])
 def get_advisories(
-    db: Session = Depends(get_db), _: User = Depends(get_current_user)
+    db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ) -> list[AdvisoryRead]:
     return [
         AdvisoryRead(
@@ -1259,7 +1269,7 @@ def get_advisories(
             issued_on=row.issued_on,
             data_origin=row.data_origin,
         )
-        for row in list_advisories(db)
+        for row in list_advisories(db, user=user)
     ]
 
 
@@ -1272,7 +1282,7 @@ def post_advisory(
 ) -> AdvisoryRead:
     row, replay = create_advisory(db, user, payload)
     mark_created(response, replay)
-    return next(item for item in get_advisories(db) if item.id == row.id)
+    return next(item for item in get_advisories(db, user) if item.id == row.id)
 
 
 @router.get("/overview/mine", response_model=FarmerOverview)
@@ -1403,9 +1413,11 @@ def dashboard_map(
 ) -> MapResponse:
     farmer_id = None
     entered_by = None
+    forest_registered_by = None
     if user.role == "field_officer":
         entered_by = user.id
     elif user.role == "farmer":
+        forest_registered_by = user.id
         farmer_id = db.scalar(select(Farmer.id).where(Farmer.user_id == user.id))
         if farmer_id is None:
             return MapResponse(features=[], unlocated=[], truncated=False)
@@ -1419,6 +1431,7 @@ def dashboard_map(
         district=district,
         farmer_id=farmer_id,
         entered_by=entered_by,
+        forest_registered_by=forest_registered_by,
     )
     if user.role == "viewer":
         # Public dashboard cards expose species and geography, never household labels.

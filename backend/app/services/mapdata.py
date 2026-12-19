@@ -58,6 +58,7 @@ def build_map(
     district: str | None = None,
     farmer_id: uuid.UUID | None = None,
     entered_by: uuid.UUID | None = None,
+    forest_registered_by: uuid.UUID | None = None,
 ) -> MapResponse:
     features: list[MapFeature] = []
     unlocated: list[UnlocatedRecord] = []
@@ -136,12 +137,13 @@ def build_map(
                 or_(PlantingSite.district.ilike(needle), model.district.ilike(needle))
             )
         if farmer_id:
-            stmt = stmt.where(
-                or_(
-                    model.farmer_id == farmer_id,
-                    and_(model.farmer_id.is_(None), PlantingSite.farmer_id == farmer_id),
-                )
-            )
+            farmer_clauses = [
+                model.farmer_id == farmer_id,
+                and_(model.farmer_id.is_(None), PlantingSite.farmer_id == farmer_id),
+            ]
+            if forest_registered_by is not None:
+                farmer_clauses.append(model.registered_by == forest_registered_by)
+            stmt = stmt.where(or_(*farmer_clauses))
         if entered_by:
             stmt = stmt.where(model.registered_by == entered_by)
         if query:
@@ -184,7 +186,7 @@ def build_map(
         status=status,
         query=query,
         district=district,
-        entered_by=entered_by,
+        entered_by=forest_registered_by or entered_by,
     ):
         truncated = True
     return MapResponse(features=features, unlocated=unlocated, truncated=truncated)

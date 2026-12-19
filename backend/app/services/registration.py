@@ -54,6 +54,16 @@ from app.services.common import (
     utcnow,
     write_audit,
 )
+from app.services.scoping import (
+    farmer_household_id,
+    is_full_scope,
+    planted_scope,
+    require_farmer_access,
+    require_planted_access,
+    require_site_access,
+    scoped_planted_ids,
+    site_scope,
+)
 
 SITE_FIELDS = [
     "name",
@@ -379,7 +389,9 @@ def create_site(db: Session, user: User, payload: SiteCreate) -> tuple[PlantingS
                 field="farmer_id",
             )
         payload = payload.model_copy(update={"farmer_id": own.id})
-    require_farmer(db, payload.farmer_id)
+    farmer = require_farmer(db, payload.farmer_id)
+    if farmer is not None:
+        require_farmer_access(user, farmer)
     site = PlantingSite(
         public_code=allocate_code(db, PlantingSite, "SITE"),
         name=payload.name,
@@ -429,13 +441,16 @@ def update_site(db: Session, user: User, site_id: uuid.UUID, payload: SiteUpdate
     site = load_site(db, site_id)
     if site is None:
         raise DomainError("Planting site was not found.", status_code=404)
+    require_site_access(db, user, site)
     data = payload.model_dump(exclude_unset=True)
     if "organization_id" in data:
         require_organization(db, data["organization_id"])
     if "farmer_id" in data:
         from app.services.valuechain import require_farmer
 
-        require_farmer(db, data["farmer_id"])
+        farmer = require_farmer(db, data["farmer_id"])
+        if farmer is not None:
+            require_farmer_access(user, farmer)
     changed = apply_fields(site, data, SITE_FIELDS)
     changed.extend(apply_coordinates(site, data))
     if changed:
@@ -456,8 +471,11 @@ def list_sites(
     district: str | None,
     organization_id: uuid.UUID | None,
     has_coordinates: bool | None,
+    user: User | None = None,
 ) -> tuple[list[PlantingSite], int]:
     filters = []
+    if not is_full_scope(user):
+        filters.append(site_scope(user, farmer_household_id(db, user), allow_shared_nursery=True))
     if query:
         like = _like(query)
         filters.append(
@@ -507,10 +525,11 @@ def list_sites(
     return list(rows), total
 
 
-def get_site(db: Session, site_id: uuid.UUID) -> PlantingSite:
+def get_site(db: Session, site_id: uuid.UUID, user: User | None = None) -> PlantingSite:
     site = load_site(db, site_id)
     if site is None:
         raise DomainError("Planting site was not found.", status_code=404)
+    require_site_access(db, user, site, allow_shared_nursery=True)
     return site
 
 
@@ -527,6 +546,8 @@ def _create_planted_record(
     if existing is not None:
         return existing.id, True
     site = require_site(db, payload.site_id) if payload.site_id is not None else None
+    if site is not None:
+        require_site_access(db, user, site, allow_shared_nursery=True)
     require_species(db, payload.species_id)
     check_historical_date(payload.planting_date, "Planting date")
     from app.services.valuechain import farmer_for_user, require_farmer
@@ -539,7 +560,9 @@ def _create_planted_record(
             raise DomainError("This login is not linked to a farmer record.", field="farmer_id")
         farmer_id = own.id
     elif farmer_id is not None:
-        require_farmer(db, farmer_id)
+        farmer = require_farmer(db, farmer_id)
+        if farmer is not None:
+            require_farmer_access(user, farmer)
     if farmer_id is not None and site is not None and site.farmer_id is None:
         site.farmer_id = farmer_id
     planting = {}
@@ -649,7 +672,8 @@ def _update_planted(
 ) -> list[str]:
     data = payload.model_dump(exclude_unset=True)
     if "site_id" in data and data["site_id"] is not None:
-        require_site(db, data["site_id"])
+        site = require_site(db, data["site_id"])
+        require_site_access(db, user, site, allow_shared_nursery=True)
     if "species_id" in data:
         if data["species_id"] is None:
             raise DomainError("Tree species is required.", field="species_id")
@@ -669,6 +693,7 @@ def update_tree(db: Session, user: User, tree_id: uuid.UUID, payload: TreeUpdate
     tree = load_tree(db, tree_id)
     if tree is None:
         raise DomainError("Tree was not found.", status_code=404)
+    require_planted_access(db, user, tree, "Tree")
     _update_planted(db, user, tree, payload, TREE_FIELDS, "individual_tree")
     return load_tree(db, tree_id)
 
@@ -679,6 +704,7 @@ def update_batch(
     batch = load_batch(db, batch_id)
     if batch is None:
         raise DomainError("Planting batch was not found.", status_code=404)
+    require_planted_access(db, user, batch, "Planting batch")
     _update_planted(db, user, batch, payload, BATCH_FIELDS, "planting_batch")
     return load_batch(db, batch_id)
 
@@ -735,6 +761,7 @@ def _list_planted(
     category: str | None,
     status: str | None,
     has_coordinates: bool | None,
+    user: User | None = None,
 ) -> tuple[list, int]:
     filters = _planted_filters(
         model,
@@ -745,6 +772,8 @@ def _list_planted(
         status=status,
         has_coordinates=has_coordinates,
     )
+    if not is_full_scope(user):
+        filters.append(planted_scope(model, user, farmer_household_id(db, user)))
     stmt = select(model).options(*loads).join(model.species).outerjoin(model.site)
     count_stmt = (
         select(func.count(func.distinct(model.id)))
@@ -794,17 +823,19 @@ def list_batches(db: Session, **kwargs) -> tuple[list[PlantingBatch], int]:
     )
 
 
-def get_tree(db: Session, tree_id: uuid.UUID) -> IndividualTree:
+def get_tree(db: Session, tree_id: uuid.UUID, user: User | None = None) -> IndividualTree:
     tree = load_tree(db, tree_id)
     if tree is None:
         raise DomainError("Tree was not found.", status_code=404)
+    require_planted_access(db, user, tree, "Tree")
     return tree
 
 
-def get_batch(db: Session, batch_id: uuid.UUID) -> PlantingBatch:
+def get_batch(db: Session, batch_id: uuid.UUID, user: User | None = None) -> PlantingBatch:
     batch = load_batch(db, batch_id)
     if batch is None:
         raise DomainError("Planting batch was not found.", status_code=404)
+    require_planted_access(db, user, batch, "Planting batch")
     return batch
 
 
@@ -819,6 +850,7 @@ def create_event(db: Session, user: User, payload: EventCreate) -> tuple[Lifecyc
         tree = load_tree(db, payload.tree_id)
         if tree is None:
             raise DomainError("Tree was not found.", field="tree_id")
+        require_planted_access(db, user, tree, "Tree")
         if payload.survival_count is not None:
             raise DomainError(
                 "Survival count is only for planting batches.", field="survival_count"
@@ -834,6 +866,7 @@ def create_event(db: Session, user: User, payload: EventCreate) -> tuple[Lifecyc
         batch = load_batch(db, payload.batch_id)
         if batch is None:
             raise DomainError("Planting batch was not found.", field="batch_id")
+        require_planted_access(db, user, batch, "Planting batch")
         if payload.survival_count is not None and payload.survival_count > batch.quantity:
             raise DomainError(
                 f"Survival count cannot exceed the batch quantity of {batch.quantity}.",
@@ -852,6 +885,7 @@ def create_event(db: Session, user: User, payload: EventCreate) -> tuple[Lifecyc
         site = load_site(db, payload.site_id)
         if site is None:
             raise DomainError("Planting site was not found.", field="site_id")
+        require_site_access(db, user, site)
         if payload.survival_count is not None:
             raise DomainError(
                 "Survival count is only for planting batches.", field="survival_count"
@@ -907,8 +941,21 @@ def list_events(
     tree_id: uuid.UUID | None,
     batch_id: uuid.UUID | None,
     site_id: uuid.UUID | None,
+    user: User | None = None,
 ) -> tuple[list[LifecycleEvent], int]:
     filters = []
+    if not is_full_scope(user) and user is not None:
+        tree_ids, batch_ids = scoped_planted_ids(db, user)
+        farmer_id = farmer_household_id(db, user)
+        site_ids = set(db.scalars(select(PlantingSite.id).where(site_scope(user, farmer_id))).all())
+        filters.append(
+            or_(
+                LifecycleEvent.recorded_by == user.id,
+                LifecycleEvent.tree_id.in_(tree_ids),
+                LifecycleEvent.batch_id.in_(batch_ids),
+                LifecycleEvent.site_id.in_(site_ids),
+            )
+        )
     if tree_id:
         filters.append(LifecycleEvent.tree_id == tree_id)
     if batch_id:

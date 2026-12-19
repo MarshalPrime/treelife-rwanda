@@ -64,7 +64,7 @@ _ORDER = {
 
 
 def collect_tree_biography(db: Session, user: User, tree_id: uuid.UUID) -> list[dict]:
-    tree = get_tree(db, tree_id)
+    tree = get_tree(db, tree_id, user=user)
     hide_names = user.role == "viewer"
     entries: list[dict] = [_planting(tree, hide_names)]
 

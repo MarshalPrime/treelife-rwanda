@@ -56,6 +56,17 @@ from app.schemas.valuechain import (
 from app.services.common import allocate_code, find_by_request_id, utcnow, write_audit
 from app.services.harvest import flag_unusual_harvest, reject_duplicate_destination
 from app.services.registration import _commit, require_organization
+from app.services.scoping import (
+    can_access_harvest,
+    farmer_household_id,
+    farmer_scope,
+    is_full_scope,
+    require_farmer_access,
+    require_planted_access,
+    require_site_access,
+    scoped_planted_ids,
+    site_scope,
+)
 
 
 def farmer_for_user(db: Session, user_id: uuid.UUID) -> Farmer | None:
@@ -68,6 +79,7 @@ def open_farmer_login(
     farmer = db.get(Farmer, farmer_id)
     if farmer is None:
         raise DomainError("Farmer was not found.", status_code=404)
+    require_farmer_access(actor, farmer)
     if farmer.user_id is not None:
         raise DomainError("This farmer already has a login.", status_code=409, field="email")
     taken = db.scalar(select(User).where(User.email == payload.email))
@@ -205,6 +217,7 @@ def update_farmer(db: Session, user: User, farmer_id: uuid.UUID, payload: Farmer
         raise DomainError("Farmer was not found.", status_code=404)
     if user.role == UserRole.farmer.value and farmer.user_id != user.id:
         raise DomainError("You can update only your own details.", status_code=403)
+    require_farmer_access(user, farmer)
     data = payload.model_dump(exclude_unset=True)
     if "phone" in data:
         _reject_duplicate_phone(db, data["phone"], exclude_id=farmer.id)
@@ -216,20 +229,19 @@ def update_farmer(db: Session, user: User, farmer_id: uuid.UUID, payload: Farmer
     return farmer
 
 
-def list_farmers(db: Session) -> list[Farmer]:
-    return list(
-        db.scalars(
-            select(Farmer)
-            .options(
-                joinedload(Farmer.organization),
-                joinedload(Farmer.registrar),
-                joinedload(Farmer.trees).joinedload(IndividualTree.species),
-            )
-            .order_by(Farmer.created_at.desc())
+def list_farmers(db: Session, user: User | None = None) -> list[Farmer]:
+    stmt = (
+        select(Farmer)
+        .options(
+            joinedload(Farmer.organization),
+            joinedload(Farmer.registrar),
+            joinedload(Farmer.trees).joinedload(IndividualTree.species),
         )
-        .unique()
-        .all()
+        .order_by(Farmer.created_at.desc())
     )
+    if not is_full_scope(user):
+        stmt = stmt.where(farmer_scope(user))
+    return list(db.scalars(stmt).unique().all())
 
 
 def create_lot(db: Session, user: User, payload: LotCreate) -> tuple[SeedlingLot, bool]:
@@ -274,8 +286,11 @@ def create_distribution(
     lot = db.get(SeedlingLot, payload.seedling_lot_id)
     if lot is None:
         raise DomainError("Seedling lot was not found.", status_code=422, field="seedling_lot_id")
-    _site(db, payload.destination_site_id, "destination_site_id")
-    require_farmer(db, payload.farmer_id)
+    dest = _site(db, payload.destination_site_id, "destination_site_id")
+    require_site_access(db, user, dest, allow_shared_nursery=True)
+    farmer = require_farmer(db, payload.farmer_id)
+    if farmer is not None:
+        require_farmer_access(user, farmer)
     if payload.quantity > lot.quantity_remaining:
         raise DomainError(
             f"Only {lot.quantity_remaining} seedlings remain in this lot.",
@@ -298,27 +313,38 @@ def create_distribution(
     return _save(db, user, row, "distribution", ["quantity", "destination_site_id"])
 
 
-def list_distributions(db: Session) -> list[Distribution]:
-    return list(
-        db.scalars(
-            select(Distribution)
-            .options(
-                joinedload(Distribution.seedling_lot),
-                joinedload(Distribution.destination_site),
-                joinedload(Distribution.farmer),
-            )
-            .order_by(Distribution.created_at.desc())
+def list_distributions(db: Session, user: User | None = None) -> list[Distribution]:
+    stmt = (
+        select(Distribution)
+        .options(
+            joinedload(Distribution.seedling_lot),
+            joinedload(Distribution.destination_site),
+            joinedload(Distribution.farmer),
         )
-        .unique()
-        .all()
+        .order_by(Distribution.created_at.desc())
     )
+    if not is_full_scope(user) and user is not None:
+        if user.role == UserRole.field_officer.value:
+            stmt = stmt.where(Distribution.registered_by == user.id)
+        elif user.role == UserRole.farmer.value:
+            farmer_id = farmer_household_id(db, user)
+            if farmer_id is not None:
+                stmt = stmt.where(
+                    or_(Distribution.registered_by == user.id, Distribution.farmer_id == farmer_id)
+                )
+            else:
+                stmt = stmt.where(Distribution.registered_by == user.id)
+    return list(db.scalars(stmt).unique().all())
 
 
 def create_growth(db: Session, user: User, payload: GrowthCreate) -> tuple[GrowthMeasurement, bool]:
     existing = find_by_request_id(db, GrowthMeasurement, payload.client_request_id)
     if existing is not None:
         return existing, True
-    _tree, batch = _one_planted(db, payload.tree_id, payload.batch_id)
+    tree, batch = _one_planted(db, payload.tree_id, payload.batch_id)
+    target = tree or batch
+    if target is not None:
+        require_planted_access(db, user, target, "Tree" if tree else "Planting batch")
     if (
         payload.survival_count is not None
         and batch is not None
@@ -348,16 +374,22 @@ def create_growth(db: Session, user: User, payload: GrowthCreate) -> tuple[Growt
     return saved, replay
 
 
-def list_growth(db: Session) -> list[GrowthMeasurement]:
-    return list(
-        db.scalars(
-            select(GrowthMeasurement)
-            .options(joinedload(GrowthMeasurement.tree), joinedload(GrowthMeasurement.batch))
-            .order_by(GrowthMeasurement.created_at.desc())
-        )
-        .unique()
-        .all()
+def list_growth(db: Session, user: User | None = None) -> list[GrowthMeasurement]:
+    stmt = (
+        select(GrowthMeasurement)
+        .options(joinedload(GrowthMeasurement.tree), joinedload(GrowthMeasurement.batch))
+        .order_by(GrowthMeasurement.created_at.desc())
     )
+    if not is_full_scope(user) and user is not None:
+        tree_ids, batch_ids = scoped_planted_ids(db, user)
+        stmt = stmt.where(
+            or_(
+                GrowthMeasurement.registered_by == user.id,
+                GrowthMeasurement.tree_id.in_(tree_ids),
+                GrowthMeasurement.batch_id.in_(batch_ids),
+            )
+        )
+    return list(db.scalars(stmt).unique().all())
 
 
 def create_maintenance(
@@ -367,11 +399,16 @@ def create_maintenance(
     if existing is not None:
         return existing, True
     if payload.tree_id:
-        _one_planted(db, payload.tree_id, None)
+        tree, _ = _one_planted(db, payload.tree_id, None)
+        if tree is not None:
+            require_planted_access(db, user, tree, "Tree")
     elif payload.batch_id:
-        _one_planted(db, None, payload.batch_id)
+        _, batch = _one_planted(db, None, payload.batch_id)
+        if batch is not None:
+            require_planted_access(db, user, batch, "Planting batch")
     else:
-        _site(db, payload.site_id, "site_id")
+        site = _site(db, payload.site_id, "site_id")
+        require_site_access(db, user, site)
     row = MaintenanceActivity(
         public_code=allocate_code(db, MaintenanceActivity, "WORK"),
         tree_id=payload.tree_id,
@@ -387,27 +424,39 @@ def create_maintenance(
     return _save(db, user, row, "maintenance", ["activity_type"])
 
 
-def list_maintenance(db: Session) -> list[MaintenanceActivity]:
-    return list(
-        db.scalars(
-            select(MaintenanceActivity)
-            .options(
-                joinedload(MaintenanceActivity.tree),
-                joinedload(MaintenanceActivity.batch),
-                joinedload(MaintenanceActivity.site),
-            )
-            .order_by(MaintenanceActivity.created_at.desc())
+def list_maintenance(db: Session, user: User | None = None) -> list[MaintenanceActivity]:
+    stmt = (
+        select(MaintenanceActivity)
+        .options(
+            joinedload(MaintenanceActivity.tree),
+            joinedload(MaintenanceActivity.batch),
+            joinedload(MaintenanceActivity.site),
         )
-        .unique()
-        .all()
+        .order_by(MaintenanceActivity.created_at.desc())
     )
+    if not is_full_scope(user) and user is not None:
+        tree_ids, batch_ids = scoped_planted_ids(db, user)
+        farmer_id = farmer_household_id(db, user)
+        site_ids = set(db.scalars(select(PlantingSite.id).where(site_scope(user, farmer_id))).all())
+        stmt = stmt.where(
+            or_(
+                MaintenanceActivity.registered_by == user.id,
+                MaintenanceActivity.tree_id.in_(tree_ids),
+                MaintenanceActivity.batch_id.in_(batch_ids),
+                MaintenanceActivity.site_id.in_(site_ids),
+            )
+        )
+    return list(db.scalars(stmt).unique().all())
 
 
 def create_harvest(db: Session, user: User, payload: HarvestCreate) -> tuple[Harvest, bool]:
     existing = find_by_request_id(db, Harvest, payload.client_request_id)
     if existing is not None:
         return existing, True
-    _one_planted(db, payload.tree_id, payload.batch_id)
+    tree, batch = _one_planted(db, payload.tree_id, payload.batch_id)
+    target = tree or batch
+    if target is not None:
+        require_planted_access(db, user, target, "Tree" if tree else "Planting batch")
     row = Harvest(
         public_code=allocate_code(db, Harvest, "HARV"),
         tree_id=payload.tree_id,
@@ -427,16 +476,22 @@ def create_harvest(db: Session, user: User, payload: HarvestCreate) -> tuple[Har
     return _save(db, user, row, "harvest", ["quantity", "unit"])
 
 
-def list_harvests(db: Session) -> list[Harvest]:
-    return list(
-        db.scalars(
-            select(Harvest)
-            .options(joinedload(Harvest.tree), joinedload(Harvest.batch))
-            .order_by(Harvest.created_at.desc())
-        )
-        .unique()
-        .all()
+def list_harvests(db: Session, user: User | None = None) -> list[Harvest]:
+    stmt = (
+        select(Harvest)
+        .options(joinedload(Harvest.tree), joinedload(Harvest.batch))
+        .order_by(Harvest.created_at.desc())
     )
+    if not is_full_scope(user) and user is not None:
+        tree_ids, batch_ids = scoped_planted_ids(db, user)
+        stmt = stmt.where(
+            or_(
+                Harvest.registered_by == user.id,
+                Harvest.tree_id.in_(tree_ids),
+                Harvest.batch_id.in_(batch_ids),
+            )
+        )
+    return list(db.scalars(stmt).unique().all())
 
 
 def create_sale(db: Session, user: User, payload: SaleCreate) -> tuple[Sale, bool]:
@@ -446,6 +501,8 @@ def create_sale(db: Session, user: User, payload: SaleCreate) -> tuple[Sale, boo
     harvest = db.get(Harvest, payload.harvest_id)
     if harvest is None:
         raise DomainError("Harvest was not found.", status_code=422, field="harvest_id")
+    if not can_access_harvest(db, user, harvest):
+        raise DomainError("Harvest was not found.", status_code=404, field="harvest_id")
     reject_duplicate_destination(db, payload)
     try:
         check_measure(payload.quantity, harvest.unit)
@@ -476,12 +533,12 @@ def create_sale(db: Session, user: User, payload: SaleCreate) -> tuple[Sale, boo
     return _save(db, user, row, "sale", ["quantity", "purpose", "amount_rwf"])
 
 
-def list_sales(db: Session) -> list[Sale]:
-    return list(
-        db.scalars(select(Sale).options(joinedload(Sale.harvest)).order_by(Sale.created_at.desc()))
-        .unique()
-        .all()
-    )
+def list_sales(db: Session, user: User | None = None) -> list[Sale]:
+    stmt = select(Sale).options(joinedload(Sale.harvest)).order_by(Sale.created_at.desc())
+    if not is_full_scope(user) and user is not None:
+        harvest_ids = {row.id for row in list_harvests(db, user)}
+        stmt = stmt.where(or_(Sale.registered_by == user.id, Sale.harvest_id.in_(harvest_ids)))
+    return list(db.scalars(stmt).unique().all())
 
 
 def create_advisory(db: Session, user: User, payload: AdvisoryCreate) -> tuple[Advisory, bool]:
@@ -490,9 +547,12 @@ def create_advisory(db: Session, user: User, payload: AdvisoryCreate) -> tuple[A
         return existing, True
     if payload.species_id:
         _species(db, payload.species_id)
-    require_farmer(db, payload.farmer_id)
+    farmer = require_farmer(db, payload.farmer_id)
+    if farmer is not None:
+        require_farmer_access(user, farmer)
     if payload.site_id:
-        _site(db, payload.site_id, "site_id")
+        site = _site(db, payload.site_id, "site_id")
+        require_site_access(db, user, site, allow_shared_nursery=True)
     row = Advisory(
         public_code=allocate_code(db, Advisory, "ADV"),
         title=payload.title,
@@ -508,20 +568,31 @@ def create_advisory(db: Session, user: User, payload: AdvisoryCreate) -> tuple[A
     return _save(db, user, row, "advisory", ["title"])
 
 
-def list_advisories(db: Session) -> list[Advisory]:
-    return list(
-        db.scalars(
-            select(Advisory)
-            .options(
-                joinedload(Advisory.species),
-                joinedload(Advisory.farmer),
-                joinedload(Advisory.site),
-            )
-            .order_by(Advisory.created_at.desc())
+def list_advisories(db: Session, user: User | None = None) -> list[Advisory]:
+    stmt = (
+        select(Advisory)
+        .options(
+            joinedload(Advisory.species),
+            joinedload(Advisory.farmer),
+            joinedload(Advisory.site),
         )
-        .unique()
-        .all()
+        .order_by(Advisory.created_at.desc())
     )
+    if not is_full_scope(user) and user is not None:
+        farmer_id = farmer_household_id(db, user)
+        site_ids = set(db.scalars(select(PlantingSite.id).where(site_scope(user, farmer_id))).all())
+        clauses = [Advisory.registered_by == user.id, Advisory.site_id.in_(site_ids)]
+        if user.role == UserRole.field_officer.value:
+            farmer_ids = set(
+                db.scalars(select(Farmer.id).where(Farmer.registered_by == user.id)).all()
+            )
+            clauses.append(Advisory.farmer_id.in_(farmer_ids))
+        elif user.role == UserRole.farmer.value:
+            if farmer_id is not None:
+                clauses.append(Advisory.farmer_id == farmer_id)
+            clauses.append(and_(Advisory.farmer_id.is_(None), Advisory.site_id.is_(None)))
+        stmt = stmt.where(or_(*clauses))
+    return list(db.scalars(stmt).unique().all())
 
 
 def _sum(db: Session, column, *conditions) -> float:
@@ -775,7 +846,7 @@ def collect_farmer_overview(db: Session, user: User) -> FarmerOverview:
                     if model is IndividualTree
                     else Harvest.batch_id == model.id,
                 )
-                .join(PlantingSite, model.site_id == PlantingSite.id)
+                .outerjoin(PlantingSite, model.site_id == PlantingSite.id)
                 .where(Harvest.unit == "kg", owned)
             )
             or 0
@@ -790,7 +861,7 @@ def collect_farmer_overview(db: Session, user: User) -> FarmerOverview:
                 select(func.coalesce(func.sum(Sale.amount_rwf), 0))
                 .join(Harvest, Sale.harvest_id == Harvest.id)
                 .join(model, link)
-                .join(PlantingSite, model.site_id == PlantingSite.id)
+                .outerjoin(PlantingSite, model.site_id == PlantingSite.id)
                 .where(owned)
             )
             or 0
@@ -800,7 +871,7 @@ def collect_farmer_overview(db: Session, user: User) -> FarmerOverview:
     for name, count in db.execute(
         select(Species.common_name, func.count())
         .join(IndividualTree, IndividualTree.species_id == Species.id)
-        .join(PlantingSite, IndividualTree.site_id == PlantingSite.id)
+        .outerjoin(PlantingSite, IndividualTree.site_id == PlantingSite.id)
         .where(owned_trees)
         .group_by(Species.common_name)
     ):
@@ -808,7 +879,7 @@ def collect_farmer_overview(db: Session, user: User) -> FarmerOverview:
     for name, quantity in db.execute(
         select(Species.common_name, func.coalesce(func.sum(PlantingBatch.quantity), 0))
         .join(PlantingBatch, PlantingBatch.species_id == Species.id)
-        .join(PlantingSite, PlantingBatch.site_id == PlantingSite.id)
+        .outerjoin(PlantingSite, PlantingBatch.site_id == PlantingSite.id)
         .where(owned_batches)
         .group_by(Species.common_name)
     ):
@@ -818,7 +889,7 @@ def collect_farmer_overview(db: Session, user: User) -> FarmerOverview:
     for row, species_name, site_name in db.execute(
         select(IndividualTree, Species.common_name, PlantingSite.name)
         .join(Species, IndividualTree.species_id == Species.id)
-        .join(PlantingSite, IndividualTree.site_id == PlantingSite.id)
+        .outerjoin(PlantingSite, IndividualTree.site_id == PlantingSite.id)
         .where(owned_trees)
     ):
         plantings.append(
@@ -828,7 +899,7 @@ def collect_farmer_overview(db: Session, user: User) -> FarmerOverview:
                     id=row.id,
                     kind="tree",
                     species_common_name=species_name,
-                    site_name=site_name,
+                    site_name=site_name or "Individual tree",
                     status=row.status,
                     planting_date=row.planting_date,
                     quantity=1,
@@ -838,7 +909,7 @@ def collect_farmer_overview(db: Session, user: User) -> FarmerOverview:
     for row, species_name, site_name in db.execute(
         select(PlantingBatch, Species.common_name, PlantingSite.name)
         .join(Species, PlantingBatch.species_id == Species.id)
-        .join(PlantingSite, PlantingBatch.site_id == PlantingSite.id)
+        .outerjoin(PlantingSite, PlantingBatch.site_id == PlantingSite.id)
         .where(owned_batches)
     ):
         plantings.append(
@@ -848,7 +919,7 @@ def collect_farmer_overview(db: Session, user: User) -> FarmerOverview:
                     id=row.id,
                     kind="batch",
                     species_common_name=species_name,
-                    site_name=site_name,
+                    site_name=site_name or "Planting batch",
                     status=row.status,
                     planting_date=row.planting_date,
                     quantity=row.quantity,

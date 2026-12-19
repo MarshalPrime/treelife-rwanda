@@ -74,12 +74,13 @@ def inventory_scope(model, user: User | None, farmer_id: uuid.UUID | None):
     if user.role == "field_officer":
         return model.registered_by == user.id
     if farmer_id is None:
-        return false()
+        return model.registered_by == user.id
     if model is PlantingSite:
-        return model.farmer_id == farmer_id
+        return or_(model.farmer_id == farmer_id, model.registered_by == user.id)
     sites = select(PlantingSite.id).where(PlantingSite.farmer_id == farmer_id)
     return or_(
         model.farmer_id == farmer_id,
+        model.registered_by == user.id,
         and_(model.farmer_id.is_(None), model.site_id.in_(sites)),
     )
 

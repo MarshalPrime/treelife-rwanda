@@ -5,14 +5,36 @@ def test_harvest_destinations_add_up_and_flag_attention(client, accounts):
     species = make_species(
         client, accounts, scientific_name="Mangifera indica", common_name="Mango"
     )
+    farmer_record = client.post(
+        "/api/v1/farmers",
+        json={
+            "display_name": "SYNTHETIC Farmer",
+            "district": "Bugesera",
+            "client_request_id": "harvest-farmer-0001",
+        },
+        headers=auth(accounts),
+    )
+    assert farmer_record.status_code == 201, farmer_record.text
+    farmer_id = farmer_record.json()["id"]
+    opened = client.post(
+        f"/api/v1/farmers/{farmer_id}/login",
+        json={"email": "harvest-farmer@scope.treelife.local", "password": "harvest-pass1"},
+        headers=auth(accounts),
+    )
+    assert opened.status_code == 201, opened.text
     site = make_site(
-        client, accounts, name="SYNTHETIC harvest plot", client_request_id="harvest-site-0001"
+        client,
+        accounts,
+        name="SYNTHETIC harvest plot",
+        farmer_id=farmer_id,
+        client_request_id="harvest-site-0001",
     )
     assert site.status_code == 201, site.text
     tree = client.post(
         "/api/v1/trees",
         json={
             "site_id": site.json()["id"],
+            "farmer_id": farmer_id,
             "species_id": species["id"],
             "category": "fruit",
             "planting_date": "2026-03-01",
@@ -88,20 +110,11 @@ def test_harvest_destinations_add_up_and_flag_attention(client, accounts):
         item["kind"] == "destination" and item["purpose"] == "stored" for item in body["history"]
     )
 
-    created = client.post(
-        "/api/v1/auth/register",
-        json={
-            "full_name": "SYNTHETIC Farmer",
-            "email": "harvest-farmer@scope.treelife.local",
-            "password": "harvest-pass1",
-            "role": "farmer",
-        },
-    )
-    assert created.status_code == 201, created.text
     login = client.post(
         "/api/v1/auth/login",
         json={"email": "harvest-farmer@scope.treelife.local", "password": "harvest-pass1"},
     )
+    assert login.status_code == 200, login.text
     farmer = {"Authorization": f"Bearer {login.json()['access_token']}"}
     blocked = client.post(
         "/api/v1/harvest-feedback",

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.domain.errors import DomainError
@@ -31,6 +31,12 @@ from app.schemas.valuechain import (
 )
 from app.services.common import allocate_code, find_by_request_id, write_audit
 from app.services.registration import _commit
+from app.services.scoping import (
+    can_access_harvest,
+    is_full_scope,
+    scoped_harvest_ids,
+    scoped_planted_ids,
+)
 
 FARMER_KINDS = {"experience", "challenge", "loss", "suggestion"}
 OFFICER_KINDS = {"observation", "verification", "challenge", "recommendation"}
@@ -117,29 +123,29 @@ def _add(totals: dict[str, float], unit: str, purpose: str, quantity: float) -> 
     totals[f"{purpose}_{key}"] += quantity
 
 
-def harvest_overview(db: Session) -> HarvestOverview:
-    harvests = list(
-        db.scalars(
-            select(Harvest)
-            .options(
-                joinedload(Harvest.tree),
-                joinedload(Harvest.batch),
-                joinedload(Harvest.registrar),
-            )
-            .order_by(Harvest.harvested_on.desc(), Harvest.created_at.desc())
+def harvest_overview(db: Session, user: User | None = None) -> HarvestOverview:
+    harvest_stmt = (
+        select(Harvest)
+        .options(
+            joinedload(Harvest.tree),
+            joinedload(Harvest.batch),
+            joinedload(Harvest.registrar),
         )
-        .unique()
-        .all()
+        .order_by(Harvest.harvested_on.desc(), Harvest.created_at.desc())
     )
-    sales = list(
-        db.scalars(
-            select(Sale)
-            .options(joinedload(Sale.harvest), joinedload(Sale.registrar))
-            .order_by(Sale.sold_on.desc(), Sale.created_at.desc())
+    sale_stmt = (
+        select(Sale)
+        .options(joinedload(Sale.harvest), joinedload(Sale.registrar))
+        .order_by(Sale.sold_on.desc(), Sale.created_at.desc())
+    )
+    if not is_full_scope(user) and user is not None:
+        harvest_ids = scoped_harvest_ids(db, user)
+        harvest_stmt = harvest_stmt.where(Harvest.id.in_(harvest_ids))
+        sale_stmt = sale_stmt.where(
+            or_(Sale.registered_by == user.id, Sale.harvest_id.in_(harvest_ids))
         )
-        .unique()
-        .all()
-    )
+    harvests = list(db.scalars(harvest_stmt).unique().all())
+    sales = list(db.scalars(sale_stmt).unique().all())
     totals = {
         f"{purpose}_{unit}": 0.0
         for purpose in (*PURPOSES, "unassigned")
@@ -283,6 +289,8 @@ def create_feedback(db: Session, user: User, payload: HarvestFeedbackCreate):
         harvest = db.get(Harvest, payload.harvest_id)
         if harvest is None:
             raise DomainError("Harvest was not found.", status_code=422, field="harvest_id")
+        if not can_access_harvest(db, user, harvest):
+            raise DomainError("Harvest was not found.", status_code=404, field="harvest_id")
     row = HarvestFeedback(
         public_code=allocate_code(db, HarvestFeedback, "FEED"),
         harvest_id=payload.harvest_id,
@@ -301,13 +309,24 @@ def create_feedback(db: Session, user: User, payload: HarvestFeedbackCreate):
     return _save(db, user, row, "harvest_feedback", ["kind"])
 
 
-def list_feedback(db: Session) -> list[HarvestFeedbackRead]:
-    rows = db.scalars(
+def list_feedback(db: Session, user: User | None = None) -> list[HarvestFeedbackRead]:
+    stmt = (
         select(HarvestFeedback)
         .options(joinedload(HarvestFeedback.harvest), joinedload(HarvestFeedback.registrar))
         .order_by(HarvestFeedback.created_at.desc())
-        .limit(50)
-    ).unique()
+    )
+    if not is_full_scope(user) and user is not None:
+        tree_ids, batch_ids = scoped_planted_ids(db, user)
+        harvest_ids = scoped_harvest_ids(db, user)
+        stmt = stmt.where(
+            or_(
+                HarvestFeedback.registered_by == user.id,
+                HarvestFeedback.tree_id.in_(tree_ids),
+                HarvestFeedback.batch_id.in_(batch_ids),
+                HarvestFeedback.harvest_id.in_(harvest_ids),
+            )
+        )
+    rows = db.scalars(stmt.limit(50)).unique()
     return [
         HarvestFeedbackRead(
             id=row.id,
@@ -326,13 +345,21 @@ def list_feedback(db: Session) -> list[HarvestFeedbackRead]:
     ]
 
 
-def list_notices(db: Session) -> list[HarvestNoticeRead]:
-    rows = db.scalars(
+def list_notices(db: Session, user: User | None = None) -> list[HarvestNoticeRead]:
+    stmt = (
         select(HarvestNotice)
         .options(joinedload(HarvestNotice.harvest))
         .order_by(HarvestNotice.created_at.desc())
-        .limit(20)
-    ).unique()
+    )
+    if not is_full_scope(user) and user is not None:
+        harvest_ids = scoped_harvest_ids(db, user)
+        stmt = stmt.where(
+            or_(
+                HarvestNotice.registered_by == user.id,
+                HarvestNotice.harvest_id.in_(harvest_ids),
+            )
+        )
+    rows = db.scalars(stmt.limit(20)).unique()
     return [
         HarvestNoticeRead(
             id=row.id,

@@ -1,4 +1,4 @@
-from tests.conftest import auth, make_site, make_species
+from tests.conftest import auth, make_species
 
 
 def register(client, role, email, **extra):
@@ -104,8 +104,16 @@ def test_registration_keeps_the_three_experiences(client, accounts):
         headers=officer_headers,
     )
     assert helped.status_code == 201, helped.text
-    office_site = make_site(
-        client, accounts, name="Shared plot", client_request_id="reg-office-site"
+    office_site = client.post(
+        "/api/v1/sites",
+        json={
+            "name": "Shared plot",
+            "site_type": "orchard",
+            "district": "Bugesera",
+            "province": "Eastern Province",
+            "client_request_id": "reg-office-site",
+        },
+        headers=officer_headers,
     )
     assert office_site.status_code == 201, office_site.text
     planted = client.post(

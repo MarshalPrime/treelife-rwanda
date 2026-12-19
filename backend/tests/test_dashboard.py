@@ -97,16 +97,37 @@ def test_dashboard_rejects_invalid_or_oversized_ranges(client, accounts):
 
 def test_farmer_scope_honors_explicit_owner_over_site_owner(client, accounts):
     species = make_species(client, accounts)
-    farmer_a_headers, farmer_a = register_user(
-        client, "farmer", "farmer-a@dashboard.local", name="Farmer A"
+    farmer_a_rec = client.post(
+        "/api/v1/farmers",
+        json={"display_name": "Farmer A", "district": "Bugesera", "client_request_id": "owner-fa"},
+        headers=auth(accounts),
     )
-    _, farmer_b = register_user(client, "farmer", "farmer-b@dashboard.local", name="Farmer B")
+    assert farmer_a_rec.status_code == 201, farmer_a_rec.text
+    farmer_a_id = farmer_a_rec.json()["id"]
+    opened_a = client.post(
+        f"/api/v1/farmers/{farmer_a_id}/login",
+        json={"email": "farmer-a@dashboard.local", "password": "test-password-123"},
+        headers=auth(accounts),
+    )
+    assert opened_a.status_code == 201, opened_a.text
+    login_a = client.post(
+        "/api/v1/auth/login",
+        json={"email": "farmer-a@dashboard.local", "password": "test-password-123"},
+    )
+    farmer_a_headers = {"Authorization": f"Bearer {login_a.json()['access_token']}"}
+    farmer_b_rec = client.post(
+        "/api/v1/farmers",
+        json={"display_name": "Farmer B", "district": "Bugesera", "client_request_id": "owner-fb"},
+        headers=auth(accounts),
+    )
+    assert farmer_b_rec.status_code == 201, farmer_b_rec.text
+    farmer_b_id = farmer_b_rec.json()["id"]
     site = client.post(
         "/api/v1/sites",
         json={
             "name": "A site",
             "site_type": "orchard",
-            "farmer_id": farmer_a["farmer_id"],
+            "farmer_id": farmer_a_id,
             "client_request_id": "owner-site",
         },
         headers=auth(accounts),
@@ -118,7 +139,7 @@ def test_farmer_scope_honors_explicit_owner_over_site_owner(client, accounts):
         site.json()["id"],
         species["id"],
         "owner-tree",
-        farmer_id=farmer_b["farmer_id"],
+        farmer_id=farmer_b_id,
     )
     harvest = client.post(
         "/api/v1/harvests",
@@ -265,7 +286,7 @@ def test_officer_inspecting_another_officers_tree_does_not_change_denominator(cl
         },
         headers=auth(accounts),
     )
-    assert event.status_code == 201, event.text
+    assert event.status_code == 404, event.text
     report = client.get(
         "/api/v1/dashboard?range=30&start_date=2025-01-01&end_date=2025-01-30",
         headers=auth(accounts),
@@ -344,7 +365,7 @@ def test_viewer_dashboard_map_has_no_household_names(client, accounts):
             "farmer_id": farmer["farmer_id"],
             "client_request_id": "private-map-site",
         },
-        headers=auth(accounts),
+        headers=farmer_headers,
     )
     assert site.status_code == 201, site.text
     create_tree(client, farmer_headers, site.json()["id"], species["id"], "private-map-tree")
