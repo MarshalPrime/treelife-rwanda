@@ -29,6 +29,8 @@ describe("workspace navigation", () => {
     expect(pathAllowed("admin", "/advice")).toBe(true);
     expect(pathAllowed("admin", "/sites")).toBe(false);
     expect(pathAllowed("admin", "/sites/new")).toBe(false);
+    expect(pathAllowed("admin", "/batches")).toBe(false);
+    expect(pathAllowed("admin", "/batches/batch-1")).toBe(true);
     expect(pathAllowed("admin", "/farmers")).toBe(true);
     expect(pathAllowed("field_officer", "/sites/new")).toBe(false);
     expect(pathAllowed("field_officer", "/sites")).toBe(false);
@@ -79,6 +81,7 @@ describe("workspace navigation", () => {
     expect(pathAllowed("admin", "/harvest")).toBe(true);
     const adminPaths = linksForRole("admin").map(([path]) => path);
     expect(adminPaths).not.toContain("/sites");
+    expect(adminPaths).not.toContain("/batches");
     expect(adminPaths).toContain("/farmers");
     expect(adminPaths.indexOf("/agents")).toBeLessThan(adminPaths.indexOf("/farmers"));
     expect(adminPaths.indexOf("/farmers")).toBeLessThan(adminPaths.indexOf("/trees"));
