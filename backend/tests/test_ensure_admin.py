@@ -55,3 +55,22 @@ def test_ensure_admin_rejects_short_password_and_invalid_hash(client):
             ensure_admin_user(db, email="admin@example.org", password="short")
         with pytest.raises(ValueError, match="valid bcrypt hash"):
             ensure_admin_user(db, email="admin@example.org", password_hash="not-a-hash")
+
+
+def test_release_module_only_needs_database_settings():
+    import subprocess
+    import sys
+
+    probe = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import app.db.release, sys; "
+            "assert 'app.db.session' not in sys.modules; "
+            "assert 'app.core.security' not in sys.modules",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert probe.returncode == 0, probe.stderr

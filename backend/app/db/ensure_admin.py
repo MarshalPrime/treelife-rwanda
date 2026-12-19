@@ -10,12 +10,17 @@ from __future__ import annotations
 import os
 import sys
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+import bcrypt
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
-from app.core.security import hash_password
-from app.db.session import SessionLocal
+from app.core.config import DatabaseSettings
 from app.models.entities import User, UserRole
+
+
+def _hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
 
 def _resolve_password_hash(password: str | None, password_hash: str | None) -> str | None:
@@ -29,7 +34,7 @@ def _resolve_password_hash(password: str | None, password_hash: str | None) -> s
         return None
     if len(cleaned_password) < 8:
         raise ValueError("ADMIN_PASSWORD must be at least 8 characters long.")
-    return hash_password(cleaned_password)
+    return _hash_password(cleaned_password)
 
 
 def ensure_admin_user(
@@ -85,12 +90,21 @@ def ensure_admin_user(
     return "unchanged"
 
 
+def _open_session() -> Session:
+    db_settings = DatabaseSettings()
+    engine = create_engine(db_settings.database_url, poolclass=NullPool)
+    return sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)()
+
+
 def main() -> int:
     email = os.environ.get("ADMIN_EMAIL")
     full_name = os.environ.get("ADMIN_FULL_NAME")
     password = os.environ.get("ADMIN_PASSWORD")
     password_hash = os.environ.get("ADMIN_PASSWORD_HASH")
-    with SessionLocal() as db:
+    if not (email or "").strip():
+        print("ADMIN_EMAIL is not set; skipping admin provisioning.")
+        return 0
+    with _open_session() as db:
         outcome = ensure_admin_user(
             db,
             email=email,
@@ -98,10 +112,7 @@ def main() -> int:
             password=password,
             password_hash=password_hash,
         )
-    if outcome == "skipped":
-        print("ADMIN_EMAIL is not set; skipping admin provisioning.")
-    else:
-        print(f"Admin account status for {(email or '').strip().lower()}: {outcome}.")
+    print(f"Admin account status for {(email or '').strip().lower()}: {outcome}.")
     return 0
 
 
