@@ -35,7 +35,7 @@ const adminLinks = [
   ["/analytics", "nav.reports"],
   ["/map", "nav.map"],
   ["/agents", "nav.agents"],
-  ["/sites", "nav.sites"],
+  ["/farmers", "nav.farmers"],
   ["/trees", "nav.trees"],
   ["/batches", "nav.batches"],
   ["/forests", "nav.forests"],
@@ -114,7 +114,7 @@ export function pathAllowed(role: string, pathname: string, _carbonMonitoring?: 
   if (role === "admin") {
     if (pathname === "/forests/new" || /^\/forests\/[^/]+\/edit$/.test(pathname)) return true;
     if (pathname.includes("/edit") || pathname.endsWith("/new")) return false;
-    const hidden = ["/farmers", "/nursery", "/field", "/maintenance"];
+    const hidden = ["/sites", "/nursery", "/field", "/maintenance"];
     return !hidden.some((path) => pathname === path || pathname.startsWith(`${path}/`));
   }
   return true;
@@ -221,7 +221,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { title: "group.workspace" as MessageKey, paths: ["/dashboard", "/discover", "/monitoring", "/map"] },
     { title: "group.institutional" as MessageKey, paths: ["/fmes-preparation"] },
     { title: "group.planting" as MessageKey, paths: user?.role === "admin"
-      ? ["/agents", "/sites", "/trees", "/batches", "/forests", "/harvest", "/species"]
+      ? ["/agents", "/farmers", "/trees", "/batches", "/forests", "/harvest", "/species"]
       : ["/agents", "/sites", "/farmers", "/trees", "/batches", "/forests", "/maintenance", "/field", "/species"] },
     { title: "group.care" as MessageKey, paths: user?.role === "admin"
       ? ["/nursery", "/carbon"]

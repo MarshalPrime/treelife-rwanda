@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { DashboardEmpty } from "@/components/dashboard-ui";
 import type { AgentBoardRow, AgentIssueKind } from "@/lib/types";
@@ -92,6 +93,7 @@ export function AgentExplorer({ agents, empty = "No field officer has registered
   const bars = useMemo(() => activityBars(agents, grain), [agents, grain]);
   const selectedBars = useMemo(() => activityBars(scope, grain), [scope, grain]);
   const areaRows = useMemo(() => combinedPlaces(scope), [scope]);
+  const farmersRegistered = scope.reduce((sum, agent) => sum + (agent.farmers_registered ?? 0), 0);
   const registered = scope.reduce((sum, agent) => sum + agent.trees_registered, 0);
   const checked = scope.reduce((sum, agent) => sum + agent.checked, 0);
   const pending = scope.reduce((sum, agent) => sum + agent.pending, 0);
@@ -121,6 +123,7 @@ export function AgentExplorer({ agents, empty = "No field officer has registered
       <section className="agent-workspace" aria-label="Agent leaderboard">
         <div className="agent-strip">
           <div><span>Agents</span><strong>{number(scope.length)}</strong></div>
+          <div><span>Farmers</span><strong>{number(farmersRegistered)}</strong></div>
           <div><span>Registered</span><strong>{number(registered)}</strong></div>
           <div><span>Checked</span><strong>{number(checked)}</strong></div>
           <div><span>Pending</span><strong>{number(pending)}</strong></div>
@@ -142,6 +145,7 @@ export function AgentExplorer({ agents, empty = "No field officer has registered
                   <thead>
                     <tr>
                       <th scope="col">Agent</th>
+                      <th scope="col">Farmers</th>
                       <th scope="col">Trees</th>
                       <th scope="col">Checked</th>
                       <th scope="col">Pending</th>
@@ -156,6 +160,7 @@ export function AgentExplorer({ agents, empty = "No field officer has registered
                             <span className="agent-copy"><span>{agent.name}</span><small>{places(agent.districts)} · {dateLabel(agent.last_registered_on)}</small></span>
                           </button>
                         </th>
+                        <td>{number(agent.farmers_registered ?? 0)}</td>
                         <td>{number(agent.trees_registered)}</td>
                         <td>{number(agent.checked)}</td>
                         <td>{number(agent.pending)}</td>
@@ -193,9 +198,20 @@ export function AgentExplorer({ agents, empty = "No field officer has registered
               <div className="agent-chart-scale" aria-hidden="true"><span>0</span><span>{number(peak)}</span></div>
             </> : <p className="help">No registration dates in this view.</p>}
             <div className="agent-focus-stats">
+              <div><span>Farmers</span><strong>{number(farmersRegistered)}</strong></div>
               <div><span>Registered</span><strong>{number(registered)}</strong></div>
               <div><span>Submissions</span><strong>{number(submissions)}</strong></div>
               <div><span>Last submission</span><strong>{dateLabel(latestSubmission)}</strong></div>
+            </div>
+            <div className="actions">
+              <Link
+                className="secondary"
+                href={selected ? `/farmers?agent=${encodeURIComponent(selected.id)}` : "/farmers"}
+              >
+                {selected
+                  ? `View ${number(selected.farmers_registered ?? 0)} ${(selected.farmers_registered ?? 0) === 1 ? "farmer" : "farmers"} registered by ${selected.name} →`
+                  : "View all farmers →"}
+              </Link>
             </div>
             <div className="agent-focus-details">
               <div><h3>Places</h3>{!areaRows.length ? <p className="help">No places recorded.</p> : <ul>{areaRows.slice(0, 5).map((place) => <li className="agent-place" key={`${place.district}-${place.sector ?? ""}-${place.village ?? ""}`}><span>{placeLine(place)}</span><strong>{number(place.trees)}</strong></li>)}</ul>}</div>

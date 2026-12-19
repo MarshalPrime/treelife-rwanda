@@ -683,3 +683,51 @@ def test_admin_sees_all_records_across_officers_and_farmers(client, accounts):
         data["forest_off1"]["id"],
         data["forest_off2"]["id"],
     }.issubset(feature_ids)
+
+
+def test_admin_sees_agent_and_self_registered_farmers_and_agent_farmer_counts(client, accounts):
+    data = _seed_two_tenants(client, accounts)
+    admin_h = data["admin_h"]
+
+    # Add a self-registered farmer and an agent who only registered a farmer (no trees yet)
+    _register_and_login(
+        client,
+        email="self-grower@test.treelife.local",
+        full_name="Self Grower",
+        role="farmer",
+    )
+    officer3_h = _register_and_login(
+        client,
+        email="officer3@test.treelife.local",
+        full_name="Officer Three",
+        role="field_officer",
+    )
+    extra = client.post(
+        "/api/v1/farmers",
+        json={
+            "display_name": "Officer Three Farmer",
+            "district": "Huye",
+            "species_name": "Avocado",
+            "variety_name": "Hass",
+            "healthy_tree_count": 200,
+            "client_request_id": "scoping-off3-farmer",
+        },
+        headers=officer3_h,
+    )
+    assert extra.status_code == 201, extra.text
+
+    farmers = client.get("/api/v1/farmers", headers=admin_h).json()
+    by_name = {row["display_name"]: row for row in farmers}
+    assert by_name["Self Grower"]["self_registered"] is True
+    assert by_name["Farmer Alpha"]["self_registered"] is False
+    assert by_name["Farmer Alpha"]["registered_by_name"] == "Test Officer"
+    assert by_name["Farmer Alpha"]["trees"][0]["category"] == "fruit"
+    assert by_name["Officer Three Farmer"]["self_registered"] is False
+    assert by_name["Officer Three Farmer"]["registered_by_name"] == "Officer Three"
+
+    board = client.get("/api/v1/agents/board", headers=admin_h).json()
+    agents_by_name = {row["name"]: row for row in board["agents"]}
+    assert agents_by_name["Test Officer"]["farmers_registered"] == 1
+    assert agents_by_name["Officer Two"]["farmers_registered"] == 1
+    assert agents_by_name["Officer Three"]["farmers_registered"] == 1
+    assert agents_by_name["Officer Three"]["trees_registered"] == 0

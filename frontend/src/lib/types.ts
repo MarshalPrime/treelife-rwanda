@@ -3,6 +3,7 @@ export type AgentIssueKind = "condition" | "visit" | "coordinates" | "incomplete
 export type AgentBoardRow = {
   id: string;
   name: string;
+  farmers_registered?: number;
   trees_registered: number;
   checked: number;
   pending: number;
@@ -152,10 +153,12 @@ export type Farmer = {
   data_origin: string;
   registered_by: string | null;
   registered_by_name: string | null;
+  registered_by_role?: string | null;
+  self_registered?: boolean;
   registered_at: string;
   site_count: number;
   tree_count: number;
-  trees: { id: string; public_code: string; species_common_name: string | null; planting_date: string; status: string; has_coordinates: boolean }[];
+  trees: { id: string; public_code: string; species_common_name: string | null; category?: string | null; planting_date: string; status: string; has_coordinates: boolean }[];
   has_login: boolean;
 };
 

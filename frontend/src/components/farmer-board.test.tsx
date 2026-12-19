@@ -1,17 +1,35 @@
 import { useState, type ReactNode } from "react";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FarmerBoard } from "@/components/farmer-board";
 import type { Farmer } from "@/lib/types";
+
+afterEach(cleanup);
 
 vi.mock("next/link", () => ({
   default: ({ children, href }: { children: ReactNode; href: string }) => <a href={href}>{children}</a>,
 }));
 
-function Harness({ farmers }: { farmers: Farmer[] }) {
+function Harness({
+  farmers,
+  isAdmin = false,
+  initialAgent = "",
+}: {
+  farmers: Farmer[];
+  isAdmin?: boolean;
+  initialAgent?: string;
+}) {
   const [selectedId, setSelectedId] = useState("");
-  return <FarmerBoard farmers={farmers} selectedId={selectedId} onSelect={setSelectedId} />;
+  return (
+    <FarmerBoard
+      farmers={farmers}
+      selectedId={selectedId}
+      onSelect={setSelectedId}
+      isAdmin={isAdmin}
+      initialAgent={initialAgent}
+    />
+  );
 }
 
 const farmer: Farmer = {
@@ -52,5 +70,34 @@ describe("farmer list", () => {
     expect(screen.getByText(/Phone: 0700000000/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /TREE-1/ })).toHaveAttribute("href", "/trees/tree-1");
     expect(screen.getAllByText("Needs a visit").length).toBeGreaterThan(0);
+  });
+
+  it("lets admin see agent-registered and self-registered farmers and filter by source", async () => {
+    const user = userEvent.setup();
+    const selfFarmer: Farmer = {
+      ...farmer,
+      id: "farmer-self",
+      public_code: "FARM-2",
+      display_name: "Jean Self",
+      species_name: "Avocado",
+      variety_name: "Hass",
+      healthy_tree_count: 50,
+      registered_by: "user-self",
+      registered_by_name: "Jean Self",
+      registered_by_role: "farmer",
+      self_registered: true,
+      has_login: true,
+      tree_count: 0,
+      trees: [],
+    };
+    render(<Harness farmers={[farmer, selfFarmer]} isAdmin />);
+    expect(screen.getByRole("table", { name: "All registered farmers" })).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: /Aline/ })).toHaveTextContent("Field Officer");
+    expect(screen.getByRole("row", { name: /Jean Self/ })).toHaveTextContent("Self-registered");
+    expect(screen.getByRole("row", { name: /Jean Self/ })).toHaveTextContent("Avocado · Hass");
+
+    await user.selectOptions(screen.getByLabelText("Registered by"), "__self__");
+    expect(screen.queryByRole("row", { name: /Aline/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("row", { name: /Jean Self/ })).toBeInTheDocument();
   });
 });

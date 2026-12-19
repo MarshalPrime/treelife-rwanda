@@ -136,6 +136,7 @@ class FarmerTreeBrief(BaseModel):
     id: uuid.UUID
     public_code: str
     species_common_name: str | None
+    category: str | None = None
     planting_date: date
     status: str
     has_coordinates: bool = False
@@ -164,6 +165,8 @@ class FarmerRead(BaseModel):
     data_origin: str
     registered_by: uuid.UUID | None = None
     registered_by_name: str | None
+    registered_by_role: str | None = None
+    self_registered: bool = False
     registered_at: datetime
     site_count: int
     tree_count: int = 0
@@ -877,6 +880,7 @@ class AgentIssue(BaseModel):
 class AgentBoardRow(BaseModel):
     id: uuid.UUID
     name: str
+    farmers_registered: int = 0
     trees_registered: int
     checked: int
     pending: int

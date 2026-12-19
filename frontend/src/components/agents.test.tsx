@@ -1,12 +1,20 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentExplorer } from "@/components/agents";
 import type { AgentBoardRow } from "@/lib/types";
+
+afterEach(cleanup);
+
+vi.mock("next/link", () => ({
+  default: ({ children, href }: { children: ReactNode; href: string }) => <a href={href}>{children}</a>,
+}));
 
 const officer: AgentBoardRow = {
   id: "officer-1",
   name: "Test Officer",
+  farmers_registered: 12,
   trees_registered: 11,
   checked: 1,
   pending: 10,
@@ -44,5 +52,8 @@ describe("agent list", () => {
     expect(screen.getByText(/TREE-2/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Test Officer/ }));
     expect(screen.getByRole("heading", { name: "Test Officer" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /View 12 farmers registered by Test Officer/i }),
+    ).toHaveAttribute("href", "/farmers?agent=officer-1");
   });
 });

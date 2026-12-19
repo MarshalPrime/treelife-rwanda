@@ -133,6 +133,10 @@ export function FarmersPage() {
   const [useLists, setUseLists] = useState(false);
   const [farmers, setFarmers] = useState<Farmer[]>([]);
   const [selectedId, setSelectedId] = useState("");
+  const [initialAgent] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return new URLSearchParams(window.location.search).get("agent") ?? "";
+  });
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -517,12 +521,17 @@ export function FarmersPage() {
     </section>
   );
 
+  const isAdmin = user?.role === "admin";
   return (
     <div className="page">
       <div className="page-head">
         <div>
           <h1>Farmers</h1>
-          <p className="lede">Farmers you registered. Choose a name to see their place, trees, health, and follow-up. Do not enter a national ID.</p>
+          <p className="lede">
+            {isAdmin
+              ? "All farmers across the platform — registered by agents or self-registered. Filter by agent, district, or species and open a farmer to inspect their fruits and trees."
+              : "Farmers you registered. Choose a name to see their place, trees, health, and follow-up. Do not enter a national ID."}
+          </p>
         </div>
         {canWrite ? (
           <button
@@ -570,7 +579,13 @@ export function FarmersPage() {
           ) : uploadPanel}
         </div>
       ) : (
-        <FarmerBoard farmers={mine} selectedId={selectedId} onSelect={setSelectedId} />
+        <FarmerBoard
+          farmers={mine}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+          isAdmin={isAdmin}
+          initialAgent={initialAgent}
+        />
       )}
     </div>
   );

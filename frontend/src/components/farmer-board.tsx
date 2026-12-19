@@ -15,12 +15,24 @@ const dateLabel = (value?: string | null) => {
 };
 const shortDate = (value: string) => new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
+const SELF_REGISTERED_FILTER = "__self__";
+
 type FarmerTree = Farmer["trees"][number] & { farmer: string; place: string };
 
 function supplierLabel(value: string | null | undefined) {
   if (value === "individual") return "Individual Farmer";
   if (value === "cooperative") return "Cooperative";
   return null;
+}
+
+function isSelfRegistered(farmer: Farmer) {
+  if (typeof farmer.self_registered === "boolean") return farmer.self_registered;
+  return farmer.registered_by_role === "farmer";
+}
+
+function registrationSourceLabel(farmer: Farmer) {
+  if (isSelfRegistered(farmer)) return "Self-registered";
+  return farmer.registered_by_name || "Field officer";
 }
 
 function initials(name: string) {
@@ -37,8 +49,25 @@ function addressOf(farmer: Farmer) {
   return [farmer.province, farmer.district, farmer.sector, farmer.cell, farmer.village, farmer.isibo, farmer.household].filter(Boolean);
 }
 
+function speciesOfFarmer(farmer: Farmer) {
+  const names = new Set<string>();
+  if (farmer.species_name?.trim()) names.add(farmer.species_name.trim());
+  for (const tree of farmer.trees) {
+    if (tree.species_common_name?.trim()) names.add(tree.species_common_name.trim());
+  }
+  return [...names];
+}
+
+function farmerMatchesSpecies(farmer: Farmer, species: string) {
+  if (!species) return true;
+  if (farmer.species_name?.trim().toLowerCase() === species.toLowerCase()) return true;
+  return farmer.trees.some((tree) => tree.species_common_name?.toLowerCase() === species.toLowerCase());
+}
+
 function matchingTrees(farmer: Farmer, species: string) {
-  return species ? farmer.trees.filter((tree) => tree.species_common_name === species) : farmer.trees;
+  return species
+    ? farmer.trees.filter((tree) => tree.species_common_name?.toLowerCase() === species.toLowerCase())
+    : farmer.trees;
 }
 
 function healthShares(counts: number[]) {
@@ -77,29 +106,66 @@ export function FarmerBoard({
   farmers,
   selectedId,
   onSelect,
+  isAdmin = false,
+  initialAgent = "",
 }: {
   farmers: Farmer[];
   selectedId: string;
   onSelect: (id: string) => void;
+  isAdmin?: boolean;
+  initialAgent?: string;
 }) {
+  const [agentFilter, setAgentFilter] = useState(initialAgent);
   const [district, setDistrict] = useState("");
   const [species, setSpecies] = useState("");
   const [query, setQuery] = useState("");
   const [grain, setGrain] = useState<"day" | "week" | "month">("week");
   const [followUp, setFollowUp] = useState<"all" | "condition" | "visit" | "coordinates">("all");
   const [followLimit, setFollowLimit] = useState(8);
+  const [treesLimit, setTreesLimit] = useState(12);
+
+  const agentOptions = useMemo(() => {
+    const counts = new Map<string, { id: string; name: string; count: number }>();
+    let selfCount = 0;
+    for (const farmer of farmers) {
+      if (isSelfRegistered(farmer)) {
+        selfCount += 1;
+        continue;
+      }
+      if (farmer.registered_by) {
+        const current = counts.get(farmer.registered_by) ?? {
+          id: farmer.registered_by,
+          name: farmer.registered_by_name || "Field officer",
+          count: 0,
+        };
+        current.count += 1;
+        counts.set(farmer.registered_by, current);
+      }
+    }
+    const agents = [...counts.values()].sort(
+      (left, right) => right.count - left.count || left.name.localeCompare(right.name),
+    );
+    return { agents, selfCount };
+  }, [farmers]);
 
   const districts = useMemo(
     () => [...new Set(farmers.map((farmer) => farmer.district).filter((value): value is string => Boolean(value)))].sort(),
     [farmers],
   );
   const speciesNames = useMemo(
-    () => [...new Set(farmers.flatMap((farmer) => farmer.trees.map((tree) => tree.species_common_name).filter((value): value is string => Boolean(value))))].sort(),
+    () => [...new Set(farmers.flatMap((farmer) => speciesOfFarmer(farmer)))].sort((a, b) => a.localeCompare(b)),
     [farmers],
   );
   const narrowed = useMemo(
-    () => farmers.filter((farmer) => !district || farmer.district === district).filter((farmer) => !species || matchingTrees(farmer, species).length > 0),
-    [farmers, district, species],
+    () => farmers
+      .filter((farmer) => {
+        if (!isAdmin || !agentFilter) return true;
+        if (agentFilter === SELF_REGISTERED_FILTER) return isSelfRegistered(farmer);
+        return !isSelfRegistered(farmer) && farmer.registered_by === agentFilter;
+      })
+      .filter((farmer) => !district || farmer.district === district)
+      .filter((farmer) => farmerMatchesSpecies(farmer, species)),
+    [farmers, isAdmin, agentFilter, district, species],
   );
   const selected = useMemo(
     () => narrowed.find((farmer) => farmer.id === selectedId) ?? null,
@@ -107,7 +173,24 @@ export function FarmerBoard({
   );
   const scope = useMemo(() => (selected ? [selected] : narrowed), [selected, narrowed]);
   const needle = query.trim().toLowerCase();
-  const visible = needle ? narrowed.filter((farmer) => farmer.display_name.toLowerCase().includes(needle)) : narrowed;
+  const visible = needle
+    ? narrowed.filter((farmer) => {
+        const haystack = [
+          farmer.display_name,
+          farmer.phone,
+          farmer.district,
+          farmer.sector,
+          farmer.public_code,
+          farmer.species_name,
+          farmer.variety_name,
+          isAdmin ? registrationSourceLabel(farmer) : null,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        return haystack.includes(needle);
+      })
+    : narrowed;
   const rows = useMemo(
     () => scope.flatMap((farmer) => matchingTrees(farmer, species).map((tree): FarmerTree => ({ ...tree, farmer: farmer.display_name, place: placeOf(farmer) }))),
     [scope, species],
@@ -138,33 +221,81 @@ export function FarmerBoard({
     { label: "Moderate", color: "#c49212", share: shares[1], count: moderate },
     { label: "Critical", color: "#c44536", share: shares[2], count: critical },
   ];
+  const hasFilters = Boolean((isAdmin && agentFilter) || district || species);
 
   if (!farmers.length) {
-    return <DashboardEmpty title="No farmers yet">Save a farmer to see their trees, health, and follow-up here.</DashboardEmpty>;
+    return (
+      <DashboardEmpty title="No farmers yet">
+        {isAdmin
+          ? "No farmers have been registered by agents or self-registered yet."
+          : "Save a farmer to see their trees, health, and follow-up here."}
+      </DashboardEmpty>
+    );
   }
 
   return (
     <div className="dashboard-view">
       <section className="dashboard-toolbar" aria-label="Farmer filters">
+        {isAdmin ? (
+          <label htmlFor="farmer-agent">Registered by
+            <select
+              id="farmer-agent"
+              value={agentFilter}
+              onChange={(event) => {
+                setAgentFilter(event.target.value);
+                onSelect("");
+                setTreesLimit(12);
+              }}
+            >
+              <option value="">All sources ({number(farmers.length)})</option>
+              <option value={SELF_REGISTERED_FILTER}>Self-registered ({number(agentOptions.selfCount)})</option>
+              {agentOptions.agents.map((agent) => (
+                <option key={agent.id} value={agent.id}>
+                  {agent.name} ({number(agent.count)})
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <label htmlFor="farmer-district">District
-          <select id="farmer-district" value={district} onChange={(event) => { setDistrict(event.target.value); onSelect(""); }}>
+          <select id="farmer-district" value={district} onChange={(event) => { setDistrict(event.target.value); onSelect(""); setTreesLimit(12); }}>
             <option value="">All districts</option>
             {districts.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
         </label>
-        <label htmlFor="farmer-species">Species
-          <select id="farmer-species" value={species} onChange={(event) => { setSpecies(event.target.value); onSelect(""); }}>
+        <label htmlFor="farmer-species">Species / Fruits
+          <select id="farmer-species" value={species} onChange={(event) => { setSpecies(event.target.value); onSelect(""); setTreesLimit(12); }}>
             <option value="">All species</option>
             {speciesNames.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
         </label>
-        <button className="ghost" type="button" disabled={!district && !species} onClick={() => { setDistrict(""); setSpecies(""); onSelect(""); }}>Reset filters</button>
-        <p className="help">District and species apply to the list, the chart, health, and follow-up. The list shows farmers you registered.</p>
+        <button
+          className="ghost"
+          type="button"
+          disabled={!hasFilters}
+          onClick={() => {
+            setAgentFilter("");
+            setDistrict("");
+            setSpecies("");
+            onSelect("");
+            setTreesLimit(12);
+          }}
+        >
+          Reset filters
+        </button>
+        <p className="help">
+          {isAdmin
+            ? "Filter by agent, self-registration, district, or species. Choose any farmer below to inspect their fruits, trees, health, and follow-up."
+            : "District and species apply to the list, the chart, health, and follow-up. The list shows farmers you registered."}
+        </p>
       </section>
 
       <section className="card agent-board" aria-label="Farmer results">
         <div className="agent-strip">
           <div><span>Farmers</span><strong>{number(scope.length)}</strong></div>
+          {isAdmin ? (
+            <div><span>Self-registered</span><strong>{number(scope.filter((farmer) => isSelfRegistered(farmer)).length)}</strong></div>
+          ) : null}
           <div><span>Trees recorded</span><strong>{number(rows.length)}</strong></div>
           <div><span>Healthy</span><strong>{number(healthy)}</strong></div>
           <div><span>Needs a visit</span><strong>{number(moderate)}</strong></div>
@@ -197,20 +328,27 @@ export function FarmerBoard({
         <div className="page-head">
           <div>
             <h2>Farmers</h2>
-            <p className="help">Choose a farmer to see that household&apos;s trees, health, and follow-up. Healthy means surviving. Needs a visit means the tree is stressed.</p>
+            <p className="help">Choose a farmer to see that household&apos;s fruits, trees, health, and follow-up. Healthy means surviving. Needs a visit means the tree is stressed.</p>
           </div>
         </div>
         <div className="agent-tools">
-          <button type="button" aria-pressed={!selected} onClick={() => onSelect("")}>All farmers</button>
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a farmer" aria-label="Find a farmer" />
+          <button type="button" aria-pressed={!selected} onClick={() => { onSelect(""); setTreesLimit(12); }}>All farmers ({number(narrowed.length)})</button>
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={isAdmin ? "Find a farmer, phone, fruit, or agent" : "Find a farmer"}
+            aria-label="Find a farmer"
+          />
         </div>
         {!visible.length ? <DashboardEmpty title="No matching farmer">Try another name or clear the filters.</DashboardEmpty> : (
           <div className="table-wrap">
             <table className="agent-table">
-              <caption>Farmers you registered</caption>
+              <caption>{isAdmin ? "All registered farmers" : "Farmers you registered"}</caption>
               <thead>
                 <tr>
                   <th scope="col">Farmer</th>
+                  {isAdmin ? <th scope="col">Registered by</th> : null}
+                  {isAdmin ? <th scope="col">Fruits / Species</th> : null}
                   <th scope="col">Trees</th>
                   <th scope="col">Healthy</th>
                   <th scope="col">Needs a visit</th>
@@ -221,10 +359,17 @@ export function FarmerBoard({
                 {visible.map((farmer) => {
                   const trees = matchingTrees(farmer, species);
                   const latest = trees.map((tree) => tree.planting_date).sort().at(-1);
+                  const farmerSpecies = speciesOfFarmer(farmer);
+                  const declaredHealthy = farmer.healthy_tree_count;
                   return (
-                    <tr key={farmer.id}>
+                    <tr key={farmer.id} className={farmer.id === selected?.id ? "is-selected" : undefined}>
                       <th scope="row">
-                        <button type="button" className="agent-pick" aria-pressed={farmer.id === selected?.id} onClick={() => onSelect(farmer.id)}>
+                        <button
+                          type="button"
+                          className="agent-pick"
+                          aria-pressed={farmer.id === selected?.id}
+                          onClick={() => { onSelect(farmer.id); setTreesLimit(12); }}
+                        >
                           <span className="agent-mark" aria-hidden="true">{initials(farmer.display_name)}</span>
                           <span>
                             {farmer.display_name}
@@ -232,14 +377,33 @@ export function FarmerBoard({
                               {[
                                 supplierLabel(farmer.supplier_type),
                                 placeOf(farmer),
-                                farmer.species_name ? [farmer.species_name, farmer.variety_name].filter(Boolean).join(" · ") : null,
+                                !isAdmin && farmer.species_name ? [farmer.species_name, farmer.variety_name].filter(Boolean).join(" · ") : null,
                                 farmer.public_code || null,
                               ].filter(Boolean).join(" · ")}
                             </small>
                           </span>
                         </button>
                       </th>
-                      <td>{number(trees.length)}</td>
+                      {isAdmin ? (
+                        <td>
+                          {isSelfRegistered(farmer) ? (
+                            <span className="badge">Self-registered</span>
+                          ) : (
+                            registrationSourceLabel(farmer)
+                          )}
+                        </td>
+                      ) : null}
+                      {isAdmin ? (
+                        <td>
+                          {farmerSpecies.length
+                            ? [farmerSpecies.join(", "), farmer.variety_name].filter(Boolean).join(" · ")
+                            : "—"}
+                        </td>
+                      ) : null}
+                      <td>
+                        {number(trees.length)}
+                        {declaredHealthy != null ? <small> ({number(declaredHealthy)} declared)</small> : null}
+                      </td>
                       <td>{number(trees.filter((tree) => tree.status === "surviving").length)}</td>
                       <td>{number(trees.filter((tree) => tree.status === "stressed").length)}</td>
                       <td>{latest ? dateLabel(latest) : "No date"}</td>
@@ -272,6 +436,13 @@ export function FarmerBoard({
         <h2>{selected ? selected.display_name : "Places"}</h2>
         {selected ? (
           <>
+            {isAdmin ? (
+              <p>
+                <strong>Registered by:</strong>{" "}
+                {isSelfRegistered(selected) ? "Self-registered" : registrationSourceLabel(selected)}
+                {selected.registered_at ? ` · ${dateLabel(selected.registered_at)}` : ""}
+              </p>
+            ) : null}
             {supplierLabel(selected.supplier_type) ? <p><strong>Type:</strong> {supplierLabel(selected.supplier_type)}</p> : null}
             {selected.species_name || selected.variety_name ? (
               <p><strong>Cultivates:</strong> {[selected.species_name, selected.variety_name].filter(Boolean).join(" · ")}</p>
@@ -302,21 +473,43 @@ export function FarmerBoard({
       </section>
 
       <section className="card" aria-label="Recorded trees">
-        <h2>Recorded trees</h2>
-        {!rows.length ? <p className="help">No trees are recorded with {selected ? "this farmer" : "these farmers"} in this view.</p> : (
-          <ul>
-            {rows.slice(0, 12).map((tree) => (
-              <li className="agent-issue" key={tree.id}>
-                <span>
-                  <Link href={`/trees/${tree.id}`}>{tree.species_common_name ?? "Species"} · {tree.public_code}</Link>
-                  <small>{tree.farmer} · {dateLabel(tree.planting_date)}</small>
-                </span>
-                <HealthBadge status={tree.status} />
-              </li>
-            ))}
-          </ul>
+        <h2>Recorded fruits &amp; trees</h2>
+        {selected && (selected.species_name || selected.healthy_tree_count != null) ? (
+          <p className="help">
+            Profile summary:{" "}
+            {[
+              selected.species_name ? [selected.species_name, selected.variety_name].filter(Boolean).join(" · ") : null,
+              selected.healthy_tree_count != null ? `${number(selected.healthy_tree_count)} healthy trees declared` : null,
+              selected.area_hectares != null ? `${selected.area_hectares} ha` : null,
+            ].filter(Boolean).join(" · ")}
+          </p>
+        ) : null}
+        {!rows.length ? <p className="help">No individual trees are recorded with {selected ? "this farmer" : "these farmers"} in this view.</p> : (
+          <>
+            <ul>
+              {rows.slice(0, treesLimit).map((tree) => (
+                <li className="agent-issue" key={tree.id}>
+                  <span>
+                    <Link href={`/trees/${tree.id}`}>{tree.species_common_name ?? "Species"} · {tree.public_code}</Link>
+                    <small>
+                      {[
+                        tree.farmer,
+                        tree.category ? tree.category : null,
+                        dateLabel(tree.planting_date),
+                      ].filter(Boolean).join(" · ")}
+                    </small>
+                  </span>
+                  <HealthBadge status={tree.status} />
+                </li>
+              ))}
+            </ul>
+            {rows.length > treesLimit ? (
+              <button type="button" className="inline-link" onClick={() => setTreesLimit((value) => value + 20)}>
+                Show more ({number(rows.length - treesLimit)} remaining)
+              </button>
+            ) : null}
+          </>
         )}
-        {rows.length > 12 ? <p className="help">{number(rows.length - 12)} more trees are in this view. Choose one farmer to focus the list.</p> : null}
       </section>
 
       <section className="card" aria-label="Follow-up">

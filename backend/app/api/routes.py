@@ -722,6 +722,11 @@ def _farmer(row, viewer: User) -> FarmerRead:
         data_origin=row.data_origin,
         registered_by=row.registered_by,
         registered_by_name=row.registrar.full_name if row.registrar else None,
+        registered_by_role=row.registrar.role if row.registrar else None,
+        self_registered=bool(
+            (row.user_id is not None and row.registered_by == row.user_id)
+            or (row.registrar is not None and row.registrar.role == "farmer")
+        ),
         registered_at=row.registered_at,
         site_count=len(row.sites),
         tree_count=len(trees),
@@ -730,6 +735,7 @@ def _farmer(row, viewer: User) -> FarmerRead:
                 id=tree.id,
                 public_code=tree.public_code,
                 species_common_name=tree.species.common_name if tree.species else None,
+                category=tree.category,
                 planting_date=tree.planting_date,
                 status=tree.status,
                 has_coordinates=tree.latitude is not None and tree.longitude is not None,

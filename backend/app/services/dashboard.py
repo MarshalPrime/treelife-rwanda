@@ -501,20 +501,37 @@ def collect_agent_board(
     grouped: dict[uuid.UUID, list] = defaultdict(list)
     for row in inventory.plantings:
         grouped[row.registered_by].append(row)
+
+    farmer_stmt = select(Farmer).where(
+        or_(Farmer.user_id.is_(None), Farmer.registered_by != Farmer.user_id)
+    )
+    if district:
+        farmer_stmt = farmer_stmt.where(Farmer.district.ilike(district))
+    agent_farmers: dict[uuid.UUID, list[Farmer]] = defaultdict(list)
+    for farmer_row in db.scalars(farmer_stmt).all():
+        if farmer_row.registered_by is not None:
+            agent_farmers[farmer_row.registered_by].append(farmer_row)
+
+    agent_ids = set(grouped)
+    if species_id is None:
+        agent_ids.update(agent_farmers)
+
     names = (
-        dict(db.execute(select(User.id, User.full_name).where(User.id.in_(grouped))).all())
-        if grouped
+        dict(db.execute(select(User.id, User.full_name).where(User.id.in_(agent_ids))).all())
+        if agent_ids
         else {}
     )
     narrowed = district is not None or species_id is not None
     care_counts, care_latest = _care_activity(
         db,
-        set(grouped),
+        agent_ids,
         tree_ids={row.id for row in inventory.trees} if narrowed else None,
         batch_ids={row.id for row in inventory.batches} if narrowed else None,
     )
     board: list[AgentBoardRow] = []
-    for agent_id, plantings in grouped.items():
+    for agent_id in agent_ids:
+        plantings = grouped.get(agent_id, [])
+        farmers_for_agent = agent_farmers.get(agent_id, [])
         registered = sum(planting_amount(row) for row in plantings)
         checked = sum(
             planting_amount(row) for row in plantings if row.status not in {"planted", "unknown"}
@@ -530,12 +547,12 @@ def collect_agent_board(
             amount = planting_amount(row)
             registered_on = row.registered_at.date()
             days[registered_on] += amount
-            district = _place_value(row, "district")
+            row_dist = _place_value(row, "district")
             sector = _place_value(row, "sector")
             village = _place_value(row, "village")
-            if district:
-                places[(district, sector, village)] += amount
-            label = _place_label(district, sector, village)
+            if row_dist:
+                places[(row_dist, sector, village)] += amount
+            label = _place_label(row_dist, sector, village)
             title = row.species.common_name
             kind = "batch" if isinstance(row, PlantingBatch) else "tree"
             shared = {
@@ -552,31 +569,39 @@ def collect_agent_board(
             if missing_coordinates(row):
                 missing += 1
                 issues.append(AgentIssue(**shared, issue="coordinates"))
-            if not district or not sector or not village:
+            if not row_dist or not sector or not village:
                 incomplete += 1
                 issues.append(AgentIssue(**shared, issue="incomplete"))
             if row.id in duplicates:
                 issues.append(AgentIssue(**shared, issue="duplicate"))
-        last_registered_on = max(row.registered_at for row in plantings).date()
+        dates = [row.registered_at.date() for row in plantings] + [
+            row.registered_at.date() for row in farmers_for_agent
+        ]
+        last_registered_on = max(dates) if dates else utcnow().date()
         last_submission_on = max(last_registered_on, care_latest.get(agent_id, last_registered_on))
+        agent_districts = sorted(
+            {name for row in plantings if (name := row_district(row))}
+            | {row.district for row in farmers_for_agent if row.district}
+        )
         board.append(
             AgentBoardRow(
                 id=agent_id,
                 name=names.get(agent_id) or "Unnamed agent",
+                farmers_registered=len(farmers_for_agent),
                 trees_registered=registered,
                 checked=checked,
                 pending=registered - checked,
-                coordinate_percent=round(100 * located / len(plantings)),
+                coordinate_percent=round(100 * located / len(plantings)) if plantings else 0,
                 last_registered_on=last_registered_on,
                 last_submission_on=last_submission_on,
                 submissions=len(plantings) + care_counts[agent_id],
-                districts=sorted({name for row in plantings if (name := row_district(row))}),
+                districts=agent_districts,
                 registrations=[
                     AgentRegistration(day=day, trees=trees) for day, trees in sorted(days.items())
                 ],
                 places=[
-                    AgentPlaceCount(district=district, sector=sector, village=village, trees=trees)
-                    for (district, sector, village), trees in sorted(
+                    AgentPlaceCount(district=dist, sector=sector, village=village, trees=trees)
+                    for (dist, sector, village), trees in sorted(
                         places.items(),
                         key=lambda item: (-item[1], item[0][0], item[0][1] or "", item[0][2] or ""),
                     )
@@ -587,11 +612,21 @@ def collect_agent_board(
                 missing_coordinates=missing,
             )
         )
-    board.sort(key=lambda row: (-row.trees_registered, row.name.casefold()))
+    board.sort(
+        key=lambda row: (-row.trees_registered, -row.farmers_registered, row.name.casefold())
+    )
     species_names = {row.species_id: row.species.common_name for row in all_inventory.plantings}
+    all_districts = sorted(
+        {name for row in all_inventory.plantings if (name := row_district(row))}
+        | {
+            dist
+            for dist in db.scalars(select(Farmer.district).where(Farmer.district.is_not(None)))
+            if dist
+        }
+    )
     return AgentBoardResponse(
         generated_at=utcnow(),
-        districts=sorted({name for row in all_inventory.plantings if (name := row_district(row))}),
+        districts=all_districts,
         species=[
             AgentSpeciesOption(id=key, common_name=name)
             for key, name in sorted(species_names.items(), key=lambda item: item[1].casefold())
