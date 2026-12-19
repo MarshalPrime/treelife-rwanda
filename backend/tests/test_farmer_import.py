@@ -189,3 +189,17 @@ def test_farmer_import_strictly_rejects_altered_structure_or_invalid_files(clien
     assert ok.json()["created_count"] == 1
     assert ok.json()["created"][0]["supplier_type"] == "cooperative"
     assert ok.json()["created"][0]["area_hectares"] == 3.2
+
+    # Case-insensitive headers (uppercase/lowercase/legacy spelling) are still accepted
+    mixed_csv = (
+        b"NAME,PHONE,type of supplier,SPECIES,variety,Area(Ha),Number of health trees,"
+        b"province,district,sector,cell,village\n"
+        b"Mixed Case Farmer,0788333444,individual farmer,Avocado,hass,1.5,250,Eastern,Bugesera,Mayange,,\n"
+    )
+    mixed_ok = client.post(
+        "/api/v1/farmers/import/preview",
+        files={"file": ("mixed.csv", mixed_csv, "text/csv")},
+        headers=headers,
+    )
+    assert mixed_ok.status_code == 200, mixed_ok.text
+    assert mixed_ok.json()["valid_count"] == 1

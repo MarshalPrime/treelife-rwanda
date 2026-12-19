@@ -25,13 +25,13 @@ MAX_UNCOMPRESSED_BYTES = 20 * 1024 * 1024
 MAX_IMPORT_ROWS = 2000
 
 TEMPLATE_HEADERS = [
-    "NAME",
-    "PHONE",
+    "Name",
+    "Phone",
     "Type of Supplier",
     "Species",
-    "variety",
-    "Area(Ha)",
-    "Number of health trees",
+    "Variety",
+    "Area (Ha)",
+    "Number of Healthy Trees",
     "Province",
     "District",
     "Sector",
@@ -394,7 +394,7 @@ def _parse_and_validate_rows(
         if area_err:
             errors.append(area_err)
 
-        trees_val, trees_err = _parse_int(trees_raw, "Number of health trees")
+        trees_val, trees_err = _parse_int(trees_raw, "Number of Healthy Trees")
         if trees_err:
             errors.append(trees_err)
 

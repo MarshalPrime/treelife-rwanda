@@ -442,7 +442,8 @@ export function FarmersPage() {
       </div>
       <p className="help">
         <strong>Required columns:</strong>{" "}
-        <code>NAME | PHONE | Type of Supplier | Species | variety | Area(Ha) | Number of health trees | Province | District | Sector | Cell | Village</code>
+        <code>Name | Phone | Type of Supplier | Species | Variety | Area (Ha) | Number of Healthy Trees | Province | District | Sector | Cell | Village</code>{" "}
+        <span>(Capital and small letters are treated the same.)</span>
       </p>
       <Field label="Choose Excel (.xlsx) or CSV (.csv) file" name="farmer_document">
         <input
