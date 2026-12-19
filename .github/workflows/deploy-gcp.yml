@@ -54,7 +54,18 @@ jobs:
       - name: Run Alembic migrations in Cloud Run
         env:
           PINNED_IMAGE: ${{ steps.build.outputs.image }}
-        run: bash scripts/deploy-gcp-backend.sh migrate
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_FULL_NAME: ${{ secrets.ADMIN_FULL_NAME }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: |
+          if [ -n "${ADMIN_EMAIL:-}" ] && [ -n "${ADMIN_PASSWORD:-}" ]; then
+            python3 -m pip install --quiet bcrypt
+            ADMIN_PASSWORD_HASH="$(python3 -c 'import bcrypt, os; print(bcrypt.hashpw(os.environ["ADMIN_PASSWORD"].encode("utf-8"), bcrypt.gensalt()).decode("utf-8"))')"
+            echo "::add-mask::${ADMIN_PASSWORD_HASH}"
+            export ADMIN_PASSWORD_HASH
+            unset ADMIN_PASSWORD
+          fi
+          bash scripts/deploy-gcp-backend.sh migrate
       - name: Deploy API revision
         id: deploy
         env:

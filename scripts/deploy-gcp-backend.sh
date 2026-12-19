@@ -37,11 +37,23 @@ if [[ -n "${GITHUB_OUTPUT:-}" ]]; then printf 'image=%s\n' "$PINNED_IMAGE" >> "$
 run_migrations() {
 gcloud run jobs deploy treelife-migrate --project="$GCP_PROJECT_ID" --region="$GCP_REGION" \
   --image="$PINNED_IMAGE" --service-account="$MIGRATION_ACCOUNT" \
-  --set-cloudsql-instances="$CLOUD_SQL_INSTANCE" --command=alembic --args=upgrade,head \
+  --set-cloudsql-instances="$CLOUD_SQL_INSTANCE" --command=python --args=-m,app.db.release \
   --set-env-vars=APP_ENV=production,SEED_DEMO_DATA=false \
   --set-secrets="DATABASE_URL=treelife-migration-database-url:${MIGRATION_SECRET_VERSION}" \
   --tasks=1 --parallelism=1 --max-retries=0 --task-timeout=600s --quiet
-gcloud run jobs execute treelife-migrate --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --wait --quiet
+if [[ -n "${ADMIN_EMAIL:-}" ]]; then
+  EXEC_ENV="^|^ADMIN_EMAIL=${ADMIN_EMAIL}"
+  if [[ -n "${ADMIN_FULL_NAME:-}" ]]; then
+    EXEC_ENV+="|ADMIN_FULL_NAME=${ADMIN_FULL_NAME}"
+  fi
+  if [[ -n "${ADMIN_PASSWORD_HASH:-}" ]]; then
+    EXEC_ENV+="|ADMIN_PASSWORD_HASH=${ADMIN_PASSWORD_HASH}"
+  fi
+  gcloud run jobs execute treelife-migrate --project="$GCP_PROJECT_ID" --region="$GCP_REGION" \
+    --update-env-vars="$EXEC_ENV" --wait --quiet
+else
+  gcloud run jobs execute treelife-migrate --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --wait --quiet
+fi
 
 }
 
