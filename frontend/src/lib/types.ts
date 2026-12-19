@@ -207,6 +207,8 @@ export type Site = {
   village: string | null;
   isibo: string | null;
   household: string | null;
+  contact_person?: string | null;
+  contact?: string | null;
   latitude: number | null;
   longitude: number | null;
   has_coordinates: boolean;

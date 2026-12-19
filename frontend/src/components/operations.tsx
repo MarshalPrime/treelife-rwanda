@@ -595,6 +595,8 @@ export function NurseryPage() {
   const [farmerId, setFarmerId] = useState("");
   const [sendQuantity, setSendQuantity] = useState("10");
   const [nurseryName, setNurseryName] = useState("");
+  const [contactPerson, setContactPerson] = useState("");
+  const [contact, setContact] = useState("");
   const [place, setPlace] = useState({ province: "", district: "", sector: "", cell: "", village: "", isibo: "", household: "" });
   const [latitude, setLatitude] = useState("");
   const [longitude, setLongitude] = useState("");
@@ -671,6 +673,8 @@ export function NurseryPage() {
         body: JSON.stringify({
           name: nurseryName.trim(),
           site_type: "nursery_holding",
+          contact_person: contactPerson.trim() || null,
+          contact: contact.trim() || null,
           province: place.province.trim() || null,
           district: place.district.trim() || null,
           sector: place.sector.trim() || null,
@@ -697,6 +701,8 @@ export function NurseryPage() {
       }
       setNotice(`${created.name} is saved with its seedlings. You can select them when you register a tree.`);
       setNurseryName("");
+      setContactPerson("");
+      setContact("");
       setPlace({ province: "", district: "", sector: "", cell: "", village: "", isibo: "", household: "" });
       setLatitude("");
       setLongitude("");
@@ -769,7 +775,29 @@ export function NurseryPage() {
           <Field label="Nursery name" name="nursery_name">
             <input id="nursery_name" value={nurseryName} onChange={(event) => setNurseryName(event.target.value)} required />
           </Field>
+          <div className="row">
+            <Field label="Contact person" name="nursery_contact_person">
+              <input
+                id="nursery_contact_person"
+                value={contactPerson}
+                onChange={(event) => setContactPerson(event.target.value)}
+                placeholder="Owner or manager name"
+                required
+              />
+            </Field>
+            <Field label="Contact" name="nursery_contact">
+              <input
+                id="nursery_contact"
+                value={contact}
+                onChange={(event) => setContact(event.target.value)}
+                placeholder="Phone number, e.g. 0788 123 456"
+                required
+              />
+            </Field>
+          </div>
           <TreePlace
+            legend="Where the nursery is"
+            help="Choose from district down to the village. Isibo and household are entered by name. This address belongs to the nursery."
             province={place.province}
             district={place.district}
             sector={place.sector}
@@ -847,6 +875,22 @@ export function NurseryPage() {
                 <li key={site.id}>
                   <strong>{site.name}</strong>
                   {address.length ? ` · ${address.join(", ")}` : ""}
+                  {site.contact_person || site.contact ? (
+                    <p className="help">
+                      {site.contact_person ? `Contact person: ${site.contact_person}` : null}
+                      {site.contact_person && site.contact ? " · " : null}
+                      {site.contact ? (
+                        <>
+                          Contact:{" "}
+                          {/^[+\d][\d\s()-]{6,}$/.test(site.contact.trim()) ? (
+                            <a href={`tel:${site.contact.replace(/[^\d+]/g, "")}`}>{site.contact}</a>
+                          ) : (
+                            site.contact
+                          )}
+                        </>
+                      ) : null}
+                    </p>
+                  ) : null}
                   {held.length === 0 ? <p className="help">No seedlings recorded yet.</p> : (
                     <ul>
                       {held.map(([name, count]) => (

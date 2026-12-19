@@ -346,6 +346,8 @@ class PlantingSite(Base):
     village: Mapped[str | None] = mapped_column(String(120), nullable=True)
     isibo: Mapped[str | None] = mapped_column(String(120), nullable=True)
     household: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    contact_person: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    contact: Mapped[str | None] = mapped_column(String(120), nullable=True)
     latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     location: Mapped[Any | None] = mapped_column(_geography(), nullable=True)

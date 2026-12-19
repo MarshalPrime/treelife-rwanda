@@ -43,6 +43,8 @@ def site_to_read(site: PlantingSite) -> SiteRead:
         village=site.village,
         isibo=site.isibo,
         household=site.household,
+        contact_person=site.contact_person,
+        contact=site.contact,
         latitude=site.latitude,
         longitude=site.longitude,
         has_coordinates=has_coordinates(site.latitude, site.longitude),

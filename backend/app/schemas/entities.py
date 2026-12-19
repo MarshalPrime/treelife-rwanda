@@ -308,6 +308,8 @@ class SiteCreate(BaseModel):
     village: str | None = Field(default=None, max_length=120)
     isibo: str | None = Field(default=None, max_length=120)
     household: str | None = Field(default=None, max_length=120)
+    contact_person: str | None = Field(default=None, max_length=200)
+    contact: str | None = Field(default=None, max_length=120)
     latitude: float | None = None
     longitude: float | None = None
     area_hectares: float | None = None
@@ -335,6 +337,8 @@ class SiteCreate(BaseModel):
         "village",
         "isibo",
         "household",
+        "contact_person",
+        "contact",
         "notes",
         "external_id",
         "client_request_id",
@@ -363,6 +367,8 @@ class SiteUpdate(BaseModel):
     village: str | None = Field(default=None, max_length=120)
     isibo: str | None = Field(default=None, max_length=120)
     household: str | None = Field(default=None, max_length=120)
+    contact_person: str | None = Field(default=None, max_length=200)
+    contact: str | None = Field(default=None, max_length=120)
     latitude: float | None = None
     longitude: float | None = None
     area_hectares: float | None = None
@@ -388,6 +394,8 @@ class SiteUpdate(BaseModel):
         "village",
         "isibo",
         "household",
+        "contact_person",
+        "contact",
         "notes",
         "external_id",
     )
@@ -423,6 +431,8 @@ class SiteRead(BaseModel):
     village: str | None
     isibo: str | None
     household: str | None
+    contact_person: str | None = None
+    contact: str | None = None
     latitude: float | None
     longitude: float | None
     has_coordinates: bool

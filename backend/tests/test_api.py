@@ -378,3 +378,39 @@ def test_inspection_updates_status_and_map(client, accounts):
     assert stats.status_code == 200
     assert stats.json()["trees"] == 1
     assert stats.json()["records_missing_coordinates"] >= 1
+
+
+def test_nursery_saves_contact_person_and_contact(client, accounts):
+    created = client.post(
+        "/api/v1/sites",
+        json={
+            "name": "Mayange Fruit Nursery",
+            "site_type": "nursery_holding",
+            "contact_person": "Felicien Havugabagabo",
+            "contact": "0788666215",
+            "province": "Eastern Province",
+            "district": "Bugesera",
+            "sector": "Mayange",
+            "client_request_id": "nursery-contact-0001",
+        },
+        headers=auth(accounts),
+    )
+    assert created.status_code == 201, created.text
+    site = created.json()
+    assert site["contact_person"] == "Felicien Havugabagabo"
+    assert site["contact"] == "0788666215"
+
+    listed = client.get("/api/v1/sites", headers=auth(accounts))
+    assert listed.status_code == 200, listed.text
+    found = next(row for row in listed.json()["items"] if row["id"] == site["id"])
+    assert found["contact_person"] == "Felicien Havugabagabo"
+    assert found["contact"] == "0788666215"
+
+    updated = client.patch(
+        f"/api/v1/sites/{site['id']}",
+        json={"contact_person": "Claudine Mukamana", "contact": "+250 788 000 111"},
+        headers=auth(accounts),
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["contact_person"] == "Claudine Mukamana"
+    assert updated.json()["contact"] == "+250 788 000 111"
