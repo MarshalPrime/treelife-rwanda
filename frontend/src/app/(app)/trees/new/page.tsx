@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { NewPlanting } from "@/components/planting";
 import { RegistrationProgress } from "@/components/registration-progress";
@@ -9,9 +10,10 @@ import { TreeLocationStep } from "@/components/tree-location-step";
 import { TreePlantingStep } from "@/components/tree-planting-step";
 import { TreeReviewStep } from "@/components/tree-review-step";
 import { useAuth } from "@/lib/auth";
-import { readDraft, writeDraft } from "@/lib/tree-draft";
+import { clearDraft, readDraft, writeDraft } from "@/lib/tree-draft";
 
 export default function NewTreePage() {
+  const router = useRouter();
   const { user } = useAuth();
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
@@ -33,6 +35,12 @@ export default function NewTreePage() {
     });
   }
 
+  function cancelRegistration() {
+    if (photoUrl) URL.revokeObjectURL(photoUrl);
+    clearDraft();
+    router.push("/trees");
+  }
+
   const farmerAccount = user?.role === "farmer";
   if (user?.role !== "field_officer" && !farmerAccount) return <NewPlanting mode="tree" />;
 
@@ -43,18 +51,21 @@ export default function NewTreePage() {
       {step === 2 ? (
         <TreeInfoStep
           onBack={farmerAccount ? undefined : () => { writeDraft({ step: 1 }); setStep(1); }}
+          onCancel={cancelRegistration}
           onContinue={() => setStep(3)}
         />
       ) : null}
       {step === 3 ? (
         <TreeLocationStep
           onBack={() => { writeDraft({ step: 2 }); setStep(2); }}
+          onCancel={cancelRegistration}
           onContinue={() => setStep(4)}
         />
       ) : null}
       {step === 4 ? (
         <TreePlantingStep
           onBack={() => { writeDraft({ step: 3 }); setStep(3); }}
+          onCancel={cancelRegistration}
           onContinue={() => setStep(5)}
           onPhoto={choosePhoto}
         />
@@ -62,6 +73,7 @@ export default function NewTreePage() {
       {step === 5 ? (
         <TreeReviewStep
           onBack={() => { writeDraft({ step: 4 }); setStep(4); }}
+          onCancel={cancelRegistration}
           photoUrl={photoUrl}
         />
       ) : null}

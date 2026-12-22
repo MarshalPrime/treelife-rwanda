@@ -74,4 +74,13 @@ describe("TreeInfoStep planting assessment", () => {
     expect(draft.forest_name).toBe("Huye Ridge Stand");
     expect(draft.estimated_trees).toBe("300");
   });
+
+  it("shows a Cancel button beside Save and continue when onCancel is provided", async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+    render(<TreeInfoStep onContinue={vi.fn()} onCancel={onCancel} />);
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
 });

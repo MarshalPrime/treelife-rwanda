@@ -43,7 +43,15 @@ function recorded(value: string | null | undefined) {
   return value && value.trim() ? value : "Not recorded";
 }
 
-export function TreeInfoStep({ onBack, onContinue }: { onBack?: () => void; onContinue: () => void }) {
+export function TreeInfoStep({
+  onBack,
+  onCancel,
+  onContinue,
+}: {
+  onBack?: () => void;
+  onCancel?: () => void;
+  onContinue: () => void;
+}) {
   const { user } = useAuth();
   const [draft] = useState(readDraft);
   const [species, setSpecies] = useState<Species[]>([]);
@@ -448,6 +456,7 @@ export function TreeInfoStep({ onBack, onContinue }: { onBack?: () => void; onCo
 
         <div className="actions">
           {onBack ? <button className="secondary" type="button" onClick={back}>Back</button> : null}
+          {onCancel ? <button className="secondary" type="button" onClick={onCancel}>Cancel</button> : null}
           <button className="primary" type="submit">Save and continue</button>
         </div>
       </form>

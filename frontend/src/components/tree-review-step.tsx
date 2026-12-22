@@ -42,9 +42,11 @@ function shown(value: string) {
 
 export function TreeReviewStep({
   onBack,
+  onCancel,
   photoUrl,
 }: {
   onBack: () => void;
+  onCancel?: () => void;
   photoUrl: string | null;
 }) {
   const router = useRouter();
@@ -246,6 +248,7 @@ export function TreeReviewStep({
         <p className="help">Monitoring is recorded later, after this planting is registered.</p>
         <div className="actions">
           <button className="secondary" type="button" onClick={onBack}>Back</button>
+          {onCancel ? <button className="secondary" type="button" onClick={onCancel} disabled={saving}>Cancel</button> : null}
           <button className="primary" type="button" onClick={() => void submit()} disabled={saving}>{saving ? "Saving…" : "Submit"}</button>
         </div>
       </section>

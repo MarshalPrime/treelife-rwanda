@@ -27,7 +27,15 @@ function homeAddress(farmer: Farmer) {
     .join(", ");
 }
 
-export function TreeLocationStep({ onBack, onContinue }: { onBack: () => void; onContinue: () => void }) {
+export function TreeLocationStep({
+  onBack,
+  onCancel,
+  onContinue,
+}: {
+  onBack: () => void;
+  onCancel?: () => void;
+  onContinue: () => void;
+}) {
   const { user } = useAuth();
   const [home, setHome] = useState<string | null>(null);
   const [draft] = useState(readDraft);
@@ -120,6 +128,7 @@ export function TreeLocationStep({ onBack, onContinue }: { onBack: () => void; o
 
         <div className="actions">
           <button className="secondary" type="button" onClick={back}>Back</button>
+          {onCancel ? <button className="secondary" type="button" onClick={onCancel}>Cancel</button> : null}
           <button className="primary" type="submit">Save and continue</button>
         </div>
       </form>

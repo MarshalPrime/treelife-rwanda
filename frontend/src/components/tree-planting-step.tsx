@@ -40,10 +40,12 @@ function Choices({
 
 export function TreePlantingStep({
   onBack,
+  onCancel,
   onContinue,
   onPhoto,
 }: {
   onBack: () => void;
+  onCancel?: () => void;
   onContinue: () => void;
   onPhoto: (file: File | null) => void;
 }) {
@@ -148,6 +150,7 @@ export function TreePlantingStep({
           </Field>
           <div className="actions">
             <button className="secondary" type="button" onClick={back}>Back</button>
+            {onCancel ? <button className="secondary" type="button" onClick={onCancel}>Cancel</button> : null}
             <button className="primary" type="submit">Save and continue</button>
           </div>
         </form>
@@ -207,6 +210,7 @@ export function TreePlantingStep({
         </Field>
         <div className="actions">
           <button className="secondary" type="button" onClick={back}>Back</button>
+          {onCancel ? <button className="secondary" type="button" onClick={onCancel}>Cancel</button> : null}
           <button className="primary" type="submit">Save and continue</button>
         </div>
       </form>
