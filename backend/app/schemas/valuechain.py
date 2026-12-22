@@ -881,6 +881,7 @@ class AgentBoardRow(BaseModel):
     id: uuid.UUID
     name: str
     farmers_registered: int = 0
+    nurseries_registered: int = 0
     trees_registered: int
     checked: int
     pending: int

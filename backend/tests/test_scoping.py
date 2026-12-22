@@ -716,6 +716,20 @@ def test_admin_sees_agent_and_self_registered_farmers_and_agent_farmer_counts(cl
     )
     assert extra.status_code == 201, extra.text
 
+    nursery = client.post(
+        "/api/v1/sites",
+        json={
+            "name": "Huye Fruit Nursery",
+            "site_type": "nursery_holding",
+            "contact_person": "Eric Ndayisaba",
+            "contact": "0788555666",
+            "district": "Huye",
+            "client_request_id": "scoping-off3-nursery",
+        },
+        headers=officer3_h,
+    )
+    assert nursery.status_code == 201, nursery.text
+
     farmers = client.get("/api/v1/farmers", headers=admin_h).json()
     by_name = {row["display_name"]: row for row in farmers}
     assert by_name["Self Grower"]["self_registered"] is True
@@ -728,6 +742,8 @@ def test_admin_sees_agent_and_self_registered_farmers_and_agent_farmer_counts(cl
     board = client.get("/api/v1/agents/board", headers=admin_h).json()
     agents_by_name = {row["name"]: row for row in board["agents"]}
     assert agents_by_name["Test Officer"]["farmers_registered"] == 1
+    assert agents_by_name["Test Officer"]["nurseries_registered"] == 0
     assert agents_by_name["Officer Two"]["farmers_registered"] == 1
     assert agents_by_name["Officer Three"]["farmers_registered"] == 1
+    assert agents_by_name["Officer Three"]["nurseries_registered"] == 1
     assert agents_by_name["Officer Three"]["trees_registered"] == 0

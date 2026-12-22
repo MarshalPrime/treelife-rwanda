@@ -15,6 +15,7 @@ const officer: AgentBoardRow = {
   id: "officer-1",
   name: "Test Officer",
   farmers_registered: 12,
+  nurseries_registered: 3,
   trees_registered: 11,
   checked: 1,
   pending: 10,
@@ -55,5 +56,8 @@ describe("agent list", () => {
     expect(
       screen.getByRole("link", { name: /View 12 farmers registered by Test Officer/i }),
     ).toHaveAttribute("href", "/farmers?agent=officer-1");
+    expect(
+      screen.getByRole("link", { name: /View 3 nurseries registered by Test Officer/i }),
+    ).toHaveAttribute("href", "/nursery?agent=officer-1");
   });
 });

@@ -594,6 +594,10 @@ export function FarmersPage() {
 export function NurseryPage() {
   const { canWrite, user } = useAuth();
   const isAdmin = user?.role === "admin";
+  const [agentFilter, setAgentFilter] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return new URLSearchParams(window.location.search).get("agent") ?? "";
+  });
   const nurseryRequest = useRequestId();
   const lotRequest = useRequestId();
   const distributionRequest = useRequestId();
@@ -777,8 +781,31 @@ export function NurseryPage() {
     }
   }
 
-  const nurseries = sites.filter((site) => site.site_type === "nursery_holding");
-  const totalSeedlings = lots.reduce((sum, lot) => sum + lot.remaining, 0);
+  const allNurseries = sites.filter((site) => site.site_type === "nursery_holding");
+  const agentOptions = (() => {
+    const counts = new Map<string, { id: string; name: string; count: number }>();
+    for (const site of allNurseries) {
+      if (!site.registered_by) continue;
+      const current = counts.get(site.registered_by) ?? {
+        id: site.registered_by,
+        name: site.registered_by_name || "Field officer",
+        count: 0,
+      };
+      current.count += 1;
+      counts.set(site.registered_by, current);
+    }
+    return [...counts.values()].sort(
+      (left, right) => right.count - left.count || left.name.localeCompare(right.name),
+    );
+  })();
+  const nurseries = isAdmin && agentFilter
+    ? allNurseries.filter((site) => site.registered_by === agentFilter)
+    : allNurseries;
+  const visibleNurseryIds = new Set(nurseries.map((site) => site.id));
+  const visibleLots = isAdmin && agentFilter
+    ? lots.filter((lot) => visibleNurseryIds.has(lot.nurseryId))
+    : lots;
+  const totalSeedlings = visibleLots.reduce((sum, lot) => sum + lot.remaining, 0);
   const nurseryChoices = nurseries.map((site) => ({ id: site.id, label: `${site.name} (${site.public_code})` }));
   const siteChoices = sites.map((site) => ({ id: site.id, label: `${site.name} (${site.public_code})` }));
   return (
@@ -790,12 +817,33 @@ export function NurseryPage() {
           : "Register a nursery with its place and the seedlings it holds. When you register a tree, you can select that nursery and the seedlings recorded here."}
       </p>
       {isAdmin ? (
-        <div className="rec-kpis">
-          <div className="rec-kpi"><span>Registered nurseries</span><strong>{nurseries.length.toLocaleString("en-GB")}</strong></div>
-          <div className="rec-kpi"><span>Seedlings available</span><strong>{totalSeedlings.toLocaleString("en-GB")}</strong></div>
-          <div className="rec-kpi"><span>Seedling lots</span><strong>{lots.length.toLocaleString("en-GB")}</strong></div>
-          <div className="rec-kpi"><span>Distributions</span><strong>{distributions.length.toLocaleString("en-GB")}</strong></div>
-        </div>
+        <>
+          <section className="dashboard-toolbar" aria-label="Nursery filters">
+            <label htmlFor="nursery-agent">Registered by
+              <select
+                id="nursery-agent"
+                value={agentFilter}
+                onChange={(event) => setAgentFilter(event.target.value)}
+              >
+                <option value="">All agents ({allNurseries.length.toLocaleString("en-GB")})</option>
+                {agentOptions.map((agent) => (
+                  <option key={agent.id} value={agent.id}>
+                    {agent.name} ({agent.count.toLocaleString("en-GB")})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button className="ghost" type="button" disabled={!agentFilter} onClick={() => setAgentFilter("")}>
+              Reset filter
+            </button>
+          </section>
+          <div className="rec-kpis">
+            <div className="rec-kpi"><span>Registered nurseries</span><strong>{nurseries.length.toLocaleString("en-GB")}</strong></div>
+            <div className="rec-kpi"><span>Seedlings available</span><strong>{totalSeedlings.toLocaleString("en-GB")}</strong></div>
+            <div className="rec-kpi"><span>Seedling lots</span><strong>{visibleLots.length.toLocaleString("en-GB")}</strong></div>
+            <div className="rec-kpi"><span>Distributions</span><strong>{distributions.length.toLocaleString("en-GB")}</strong></div>
+          </div>
+        </>
       ) : null}
       {notice ? <Banner tone="success">{notice}</Banner> : null}
       {error ? <Banner tone="error">{error}</Banner> : null}
@@ -957,7 +1005,7 @@ export function NurseryPage() {
         </div>
       ) : null}
       <h2>Lots</h2>
-      <SavedList rows={lots.map((lot) => lot.label)} />
+      <SavedList rows={visibleLots.map((lot) => lot.label)} />
       <h2>Distributions</h2>
       <SavedList rows={distributions} />
     </div>

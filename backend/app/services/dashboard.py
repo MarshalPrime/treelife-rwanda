@@ -512,9 +512,18 @@ def collect_agent_board(
         if farmer_row.registered_by is not None:
             agent_farmers[farmer_row.registered_by].append(farmer_row)
 
+    nursery_stmt = select(PlantingSite).where(PlantingSite.site_type == "nursery_holding")
+    if district:
+        nursery_stmt = nursery_stmt.where(PlantingSite.district.ilike(district))
+    agent_nurseries: dict[uuid.UUID, list[PlantingSite]] = defaultdict(list)
+    for nursery_row in db.scalars(nursery_stmt).all():
+        if nursery_row.registered_by is not None:
+            agent_nurseries[nursery_row.registered_by].append(nursery_row)
+
     agent_ids = set(grouped)
     if species_id is None:
         agent_ids.update(agent_farmers)
+        agent_ids.update(agent_nurseries)
 
     names = (
         dict(db.execute(select(User.id, User.full_name).where(User.id.in_(agent_ids))).all())
@@ -532,6 +541,7 @@ def collect_agent_board(
     for agent_id in agent_ids:
         plantings = grouped.get(agent_id, [])
         farmers_for_agent = agent_farmers.get(agent_id, [])
+        nurseries_for_agent = agent_nurseries.get(agent_id, [])
         registered = sum(planting_amount(row) for row in plantings)
         checked = sum(
             planting_amount(row) for row in plantings if row.status not in {"planted", "unknown"}
@@ -574,20 +584,24 @@ def collect_agent_board(
                 issues.append(AgentIssue(**shared, issue="incomplete"))
             if row.id in duplicates:
                 issues.append(AgentIssue(**shared, issue="duplicate"))
-        dates = [row.registered_at.date() for row in plantings] + [
-            row.registered_at.date() for row in farmers_for_agent
-        ]
+        dates = (
+            [row.registered_at.date() for row in plantings]
+            + [row.registered_at.date() for row in farmers_for_agent]
+            + [row.registered_at.date() for row in nurseries_for_agent]
+        )
         last_registered_on = max(dates) if dates else utcnow().date()
         last_submission_on = max(last_registered_on, care_latest.get(agent_id, last_registered_on))
         agent_districts = sorted(
             {name for row in plantings if (name := row_district(row))}
             | {row.district for row in farmers_for_agent if row.district}
+            | {row.district for row in nurseries_for_agent if row.district}
         )
         board.append(
             AgentBoardRow(
                 id=agent_id,
                 name=names.get(agent_id) or "Unnamed agent",
                 farmers_registered=len(farmers_for_agent),
+                nurseries_registered=len(nurseries_for_agent),
                 trees_registered=registered,
                 checked=checked,
                 pending=registered - checked,
@@ -613,7 +627,12 @@ def collect_agent_board(
             )
         )
     board.sort(
-        key=lambda row: (-row.trees_registered, -row.farmers_registered, row.name.casefold())
+        key=lambda row: (
+            -row.trees_registered,
+            -row.farmers_registered,
+            -row.nurseries_registered,
+            row.name.casefold(),
+        )
     )
     species_names = {row.species_id: row.species.common_name for row in all_inventory.plantings}
     all_districts = sorted(
@@ -621,6 +640,16 @@ def collect_agent_board(
         | {
             dist
             for dist in db.scalars(select(Farmer.district).where(Farmer.district.is_not(None)))
+            if dist
+        }
+        | {
+            dist
+            for dist in db.scalars(
+                select(PlantingSite.district).where(
+                    PlantingSite.site_type == "nursery_holding",
+                    PlantingSite.district.is_not(None),
+                )
+            )
             if dist
         }
     )

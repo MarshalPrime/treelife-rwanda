@@ -4,6 +4,7 @@ export type AgentBoardRow = {
   id: string;
   name: string;
   farmers_registered?: number;
+  nurseries_registered?: number;
   trees_registered: number;
   checked: number;
   pending: number;

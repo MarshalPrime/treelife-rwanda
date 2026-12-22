@@ -94,6 +94,7 @@ export function AgentExplorer({ agents, empty = "No field officer has registered
   const selectedBars = useMemo(() => activityBars(scope, grain), [scope, grain]);
   const areaRows = useMemo(() => combinedPlaces(scope), [scope]);
   const farmersRegistered = scope.reduce((sum, agent) => sum + (agent.farmers_registered ?? 0), 0);
+  const nurseriesRegistered = scope.reduce((sum, agent) => sum + (agent.nurseries_registered ?? 0), 0);
   const registered = scope.reduce((sum, agent) => sum + agent.trees_registered, 0);
   const checked = scope.reduce((sum, agent) => sum + agent.checked, 0);
   const pending = scope.reduce((sum, agent) => sum + agent.pending, 0);
@@ -124,6 +125,7 @@ export function AgentExplorer({ agents, empty = "No field officer has registered
         <div className="agent-strip">
           <div><span>Agents</span><strong>{number(scope.length)}</strong></div>
           <div><span>Farmers</span><strong>{number(farmersRegistered)}</strong></div>
+          <div><span>Nurseries</span><strong>{number(nurseriesRegistered)}</strong></div>
           <div><span>Registered</span><strong>{number(registered)}</strong></div>
           <div><span>Checked</span><strong>{number(checked)}</strong></div>
           <div><span>Pending</span><strong>{number(pending)}</strong></div>
@@ -146,6 +148,7 @@ export function AgentExplorer({ agents, empty = "No field officer has registered
                     <tr>
                       <th scope="col">Agent</th>
                       <th scope="col">Farmers</th>
+                      <th scope="col">Nurseries</th>
                       <th scope="col">Trees</th>
                       <th scope="col">Checked</th>
                       <th scope="col">Pending</th>
@@ -161,6 +164,7 @@ export function AgentExplorer({ agents, empty = "No field officer has registered
                           </button>
                         </th>
                         <td>{number(agent.farmers_registered ?? 0)}</td>
+                        <td>{number(agent.nurseries_registered ?? 0)}</td>
                         <td>{number(agent.trees_registered)}</td>
                         <td>{number(agent.checked)}</td>
                         <td>{number(agent.pending)}</td>
@@ -199,6 +203,7 @@ export function AgentExplorer({ agents, empty = "No field officer has registered
             </> : <p className="help">No registration dates in this view.</p>}
             <div className="agent-focus-stats">
               <div><span>Farmers</span><strong>{number(farmersRegistered)}</strong></div>
+              <div><span>Nurseries</span><strong>{number(nurseriesRegistered)}</strong></div>
               <div><span>Registered</span><strong>{number(registered)}</strong></div>
               <div><span>Submissions</span><strong>{number(submissions)}</strong></div>
               <div><span>Last submission</span><strong>{dateLabel(latestSubmission)}</strong></div>
@@ -211,6 +216,14 @@ export function AgentExplorer({ agents, empty = "No field officer has registered
                 {selected
                   ? `View ${number(selected.farmers_registered ?? 0)} ${(selected.farmers_registered ?? 0) === 1 ? "farmer" : "farmers"} registered by ${selected.name} →`
                   : "View all farmers →"}
+              </Link>
+              <Link
+                className="secondary"
+                href={selected ? `/nursery?agent=${encodeURIComponent(selected.id)}` : "/nursery"}
+              >
+                {selected
+                  ? `View ${number(selected.nurseries_registered ?? 0)} ${(selected.nurseries_registered ?? 0) === 1 ? "nursery" : "nurseries"} registered by ${selected.name} →`
+                  : "View all nurseries →"}
               </Link>
             </div>
             <div className="agent-focus-details">
