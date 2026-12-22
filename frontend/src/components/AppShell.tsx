@@ -40,6 +40,7 @@ const adminLinks = [
   ["/forests", "nav.forests"],
   ["/harvest", "nav.harvest"],
   ["/species", "nav.species"],
+  ["/nursery", "nav.nursery"],
 ];
 
 const farmerLinks = fieldLinks.filter(([href]) => href !== "/farmers");
@@ -114,7 +115,7 @@ export function pathAllowed(role: string, pathname: string, _carbonMonitoring?: 
     if (pathname === "/forests/new" || /^\/forests\/[^/]+\/edit$/.test(pathname)) return true;
     if (pathname.includes("/edit") || pathname.endsWith("/new")) return false;
     if (pathname === "/batches") return false;
-    const hidden = ["/sites", "/nursery", "/field", "/maintenance"];
+    const hidden = ["/sites", "/field", "/maintenance"];
     return !hidden.some((path) => pathname === path || pathname.startsWith(`${path}/`));
   }
   return true;

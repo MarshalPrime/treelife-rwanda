@@ -592,7 +592,8 @@ export function FarmersPage() {
 }
 
 export function NurseryPage() {
-  const { canWrite } = useAuth();
+  const { canWrite, user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const nurseryRequest = useRequestId();
   const lotRequest = useRequestId();
   const distributionRequest = useRequestId();
@@ -777,12 +778,25 @@ export function NurseryPage() {
   }
 
   const nurseries = sites.filter((site) => site.site_type === "nursery_holding");
+  const totalSeedlings = lots.reduce((sum, lot) => sum + lot.remaining, 0);
   const nurseryChoices = nurseries.map((site) => ({ id: site.id, label: `${site.name} (${site.public_code})` }));
   const siteChoices = sites.map((site) => ({ id: site.id, label: `${site.name} (${site.public_code})` }));
   return (
     <div className="page">
       <h1>Nursery and distribution</h1>
-      <p className="lede">Register a nursery with its place and the seedlings it holds. When you register a tree, you can select that nursery and the seedlings recorded here.</p>
+      <p className="lede">
+        {isAdmin
+          ? "All registered nurseries across the platform, including contact persons, available seedlings, lots, and distributions."
+          : "Register a nursery with its place and the seedlings it holds. When you register a tree, you can select that nursery and the seedlings recorded here."}
+      </p>
+      {isAdmin ? (
+        <div className="rec-kpis">
+          <div className="rec-kpi"><span>Registered nurseries</span><strong>{nurseries.length.toLocaleString("en-GB")}</strong></div>
+          <div className="rec-kpi"><span>Seedlings available</span><strong>{totalSeedlings.toLocaleString("en-GB")}</strong></div>
+          <div className="rec-kpi"><span>Seedling lots</span><strong>{lots.length.toLocaleString("en-GB")}</strong></div>
+          <div className="rec-kpi"><span>Distributions</span><strong>{distributions.length.toLocaleString("en-GB")}</strong></div>
+        </div>
+      ) : null}
       {notice ? <Banner tone="success">{notice}</Banner> : null}
       {error ? <Banner tone="error">{error}</Banner> : null}
       {canWrite ? (
@@ -891,6 +905,9 @@ export function NurseryPage() {
                 <li key={site.id}>
                   <strong>{site.name}</strong>
                   {address.length ? ` · ${address.join(", ")}` : ""}
+                  {isAdmin && site.registered_by_name ? (
+                    <p className="help">Registered by: {site.registered_by_name}</p>
+                  ) : null}
                   {site.contact_person || site.contact ? (
                     <p className="help">
                       {site.contact_person ? `Contact person: ${site.contact_person}` : null}

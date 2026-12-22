@@ -32,6 +32,7 @@ describe("workspace navigation", () => {
     expect(pathAllowed("admin", "/batches")).toBe(false);
     expect(pathAllowed("admin", "/batches/batch-1")).toBe(true);
     expect(pathAllowed("admin", "/farmers")).toBe(true);
+    expect(pathAllowed("admin", "/nursery")).toBe(true);
     expect(pathAllowed("field_officer", "/sites/new")).toBe(false);
     expect(pathAllowed("field_officer", "/sites")).toBe(false);
     expect(pathAllowed("field_officer", "/batches")).toBe(false);
@@ -83,6 +84,7 @@ describe("workspace navigation", () => {
     expect(adminPaths).not.toContain("/sites");
     expect(adminPaths).not.toContain("/batches");
     expect(adminPaths).toContain("/farmers");
+    expect(adminPaths).toContain("/nursery");
     expect(adminPaths.indexOf("/agents")).toBeLessThan(adminPaths.indexOf("/farmers"));
     expect(adminPaths.indexOf("/farmers")).toBeLessThan(adminPaths.indexOf("/trees"));
     expect(adminPaths.indexOf("/forests")).toBeLessThan(adminPaths.indexOf("/harvest"));
