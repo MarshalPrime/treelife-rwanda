@@ -44,7 +44,8 @@ function parseTab(raw: string | null): UnifiedKind {
 
 function UnifiedPlantingList() {
   const search = useSearchParams();
-  const { canWrite } = useAuth();
+  const { user, canWrite } = useAuth();
+  const isAdmin = user?.role === "admin";
   const { t } = useI18n();
   const [tab, setTab] = useState<UnifiedKind>(() => parseTab(search.get("type")));
   const [query, setQuery] = useState("");
@@ -89,10 +90,10 @@ function UnifiedPlantingList() {
     };
 
     const treeReq = api<Page<PlantingRecord>>(
-      `/trees?${plantedParams(tab === "tree" ? page : 1, tab === "tree" ? 10 : tab === "all" ? 50 : 1)}`,
+      `/trees?${plantedParams(tab === "tree" ? page : 1, tab === "tree" ? 10 : tab === "all" ? 100 : 1)}`,
     );
     const batchReq = api<Page<PlantingRecord>>(
-      `/batches?${plantedParams(tab === "batch" ? page : 1, tab === "batch" ? 10 : tab === "all" ? 50 : 1)}`,
+      `/batches?${plantedParams(tab === "batch" ? page : 1, tab === "batch" ? 10 : tab === "all" ? 100 : 1)}`,
     );
     const forestReq = category
       ? Promise.resolve<Page<ForestRecord>>({ items: [], total: 0, page: 1, page_size: 10 })
@@ -151,9 +152,11 @@ function UnifiedPlantingList() {
       <div className="rec-hero">
         <div className="rec-hero-copy">
           <span className="rec-eyebrow">Planting registry</span>
-          <h1>{t("reg.trees")}</h1>
+          <h1>Trees</h1>
           <p className="lede">
-            Single trees, batches, and forest stands recorded under your plantings.
+            {isAdmin
+              ? "Single trees, batches, and forest stands recorded across the platform."
+              : "Single trees, batches, and forest stands recorded under your plantings."}
           </p>
         </div>
         <div className="rec-hero-actions">
@@ -380,6 +383,7 @@ function UnifiedPlantingList() {
                           {record.district ? <span>{record.district}</span> : null}
                           <span>{record.has_coordinates ? t("records.located") : t("records.noCoordinates")}</span>
                           {record.farmer_name ? <span>Farmer: {record.farmer_name}</span> : null}
+                          {isAdmin && record.registered_by_name ? <span>By: {record.registered_by_name}</span> : null}
                         </div>
                       </div>
                       <div className="rec-row-side">
@@ -447,8 +451,9 @@ function UnifiedPlantingList() {
 
 export function PlantingList({ mode }: { mode: "tree" | "batch" }) {
   const { user, canWrite } = useAuth();
-  const simplifiedPlanting = user?.role === "field_officer" || user?.role === "farmer";
-  if (mode === "tree" && simplifiedPlanting) {
+  const unifiedPlanting =
+    user?.role === "field_officer" || user?.role === "farmer" || user?.role === "admin";
+  if (mode === "tree" && unifiedPlanting) {
     return <UnifiedPlantingList />;
   }
   return <StandardPlantingList mode={mode} canWrite={canWrite} />;
