@@ -34,25 +34,21 @@ export function TreeLocationStep({ onBack, onContinue }: { onBack: () => void; o
   const isForest = draft.planting_kind === "forest";
   const [latitude, setLatitude] = useState(draft.latitude);
   const [longitude, setLongitude] = useState(draft.longitude);
-  const [province, setProvince] = useState(draft.province);
-  const [district, setDistrict] = useState(draft.district);
   const [ring, setRing] = useState<Corner[]>(draft.forest_boundary ?? []);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (user?.role !== "farmer") return;
+    if (isForest || user?.role !== "farmer") return;
     api<Farmer>("/farmers/me")
       .then((farmer) => {
         setHome(homeAddress(farmer));
-        setProvince((current) => current || farmer.province || "");
-        setDistrict((current) => current || farmer.district || "");
       })
       .catch(() => setHome(""));
-  }, [user]);
+  }, [isForest, user]);
 
   function payload() {
     return isForest
-      ? { forest_boundary: ring, province: province.trim(), district: district.trim() }
+      ? { forest_boundary: ring }
       : { latitude, longitude };
   }
 
@@ -85,7 +81,7 @@ export function TreeLocationStep({ onBack, onContinue }: { onBack: () => void; o
     <>
       {error ? <Banner tone="error">{error}</Banner> : null}
       <form className="card form" onSubmit={save}>
-        {user?.role === "farmer" && home !== null ? (
+        {!isForest && user?.role === "farmer" && home !== null ? (
           <p className="help">
             {home
               ? `This planting uses where you live: ${home}.`
@@ -95,19 +91,9 @@ export function TreeLocationStep({ onBack, onContinue }: { onBack: () => void; o
         ) : null}
 
         {isForest ? (
-          <>
-            <div className="row">
-              <Field label="Province" name="province">
-                <input id="province" value={province} maxLength={120} onChange={(event) => setProvince(event.target.value)} />
-              </Field>
-              <Field label="District" name="district">
-                <input id="district" value={district} maxLength={120} onChange={(event) => setDistrict(event.target.value)} />
-              </Field>
-            </div>
-            <Field label="Forest boundary" name="boundary" help="Draw at least three corners on the map. Area in hectares is calculated automatically.">
-              <BoundaryDraw ring={ring} onChange={setRing} />
-            </Field>
-          </>
+          <Field label="Forest boundary" name="boundary" help="Draw at least three corners on the map. Area in hectares is calculated automatically.">
+            <BoundaryDraw ring={ring} onChange={setRing} />
+          </Field>
         ) : (
           <>
             <LocationPicker
