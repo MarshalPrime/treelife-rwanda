@@ -170,6 +170,9 @@ class FarmerRead(BaseModel):
     registered_at: datetime
     site_count: int
     tree_count: int = 0
+    batch_trees: int = 0
+    forest_trees: int = 0
+    total_trees: int = 0
     trees: list[FarmerTreeBrief] = []
     has_login: bool = False
 

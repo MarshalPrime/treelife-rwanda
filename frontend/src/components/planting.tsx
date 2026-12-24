@@ -12,7 +12,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatCoordinates, polygonCenter } from "@/lib/coordinates";
 import { useI18n } from "@/lib/i18n";
-import type { Farmer, Page, PlantingRecord, Site, Species } from "@/lib/types";
+import type { Farmer, Page, PlantingRecord, Site, Species, Stats } from "@/lib/types";
 
 const plantingCategories = [
   ["urban", "Urban"],
@@ -56,6 +56,8 @@ function UnifiedPlantingList() {
   const [page, setPage] = useState(1);
   const [items, setItems] = useState<UnifiedItem[]>([]);
   const [totals, setTotals] = useState({ tree: 0, batch: 0, forest: 0 });
+  const [statsTotalTrees, setStatsTotalTrees] = useState<number | null>(null);
+  const [loadedTreeTotal, setLoadedTreeTotal] = useState<number | null>(null);
   const [activeTotal, setActiveTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -66,6 +68,18 @@ function UnifiedPlantingList() {
     setTab(fromUrl);
     setPage(1);
   }, [search]);
+
+  useEffect(() => {
+    let active = true;
+    api<Stats>("/stats")
+      .then((stats) => {
+        if (active && typeof stats.total_trees === "number") {
+          setStatsTotalTrees(stats.total_trees);
+        }
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -108,12 +122,23 @@ function UnifiedPlantingList() {
         if (tab === "tree") {
           setItems(treePage.items.map((record) => ({ kind: "tree", id: `tree:${record.id}`, sortDate: record.registered_at, record })));
           setActiveTotal(treePage.total);
+          setLoadedTreeTotal(treePage.total);
         } else if (tab === "batch") {
           setItems(batchPage.items.map((record) => ({ kind: "batch", id: `batch:${record.id}`, sortDate: record.registered_at, record })));
           setActiveTotal(batchPage.total);
+          setLoadedTreeTotal(
+            batchPage.items.length === batchPage.total
+              ? batchPage.items.reduce((sum, record) => sum + record.quantity, 0)
+              : null,
+          );
         } else if (tab === "forest") {
           setItems(forestPage.items.map((record) => ({ kind: "forest", id: `forest:${record.id}`, sortDate: record.registered_at, record })));
           setActiveTotal(forestPage.total);
+          setLoadedTreeTotal(
+            forestPage.items.length === forestPage.total
+              ? forestPage.items.reduce((sum, record) => sum + record.estimated_trees, 0)
+              : null,
+          );
         } else {
           const combined: UnifiedItem[] = [
             ...treePage.items.map((record): UnifiedItem => ({ kind: "tree", id: `tree:${record.id}`, sortDate: record.registered_at, record })),
@@ -121,6 +146,11 @@ function UnifiedPlantingList() {
             ...forestPage.items.map((record): UnifiedItem => ({ kind: "forest", id: `forest:${record.id}`, sortDate: record.registered_at, record })),
           ].sort((left, right) => right.sortDate.localeCompare(left.sortDate));
           setActiveTotal(combined.length);
+          setLoadedTreeTotal(
+            treePage.items.length
+              + batchPage.items.reduce((sum, record) => sum + record.quantity, 0)
+              + forestPage.items.reduce((sum, record) => sum + record.estimated_trees, 0),
+          );
           const start = (page - 1) * 10;
           setItems(combined.slice(start, start + 10));
         }
@@ -140,6 +170,14 @@ function UnifiedPlantingList() {
 
   const allTotal = totals.tree + totals.batch + totals.forest;
   const hasActiveFilters = Boolean(query || submitted || category || status || coordsFilter);
+  const unfilteredAll = tab === "all" && !submitted && !category && !status && !coordsFilter;
+  const visibleTreeCount = visibleItems.reduce(
+    (sum, item) => sum + (item.kind === "forest" ? item.record.estimated_trees : item.kind === "batch" ? item.record.quantity : 1),
+    0,
+  );
+  const totalTreesDisplay = unfilteredAll
+    ? (statsTotalTrees ?? loadedTreeTotal ?? visibleTreeCount)
+    : (!coordsFilter && loadedTreeTotal != null ? loadedTreeTotal : visibleTreeCount);
   const tabs: { id: UnifiedKind; label: string; count: number }[] = [
     { id: "all", label: "All plantings", count: allTotal },
     { id: "tree", label: "Single trees", count: totals.tree },
@@ -161,6 +199,10 @@ function UnifiedPlantingList() {
         </div>
         <div className="rec-hero-actions">
           <div className="rec-kpis">
+            <div className="rec-kpi">
+              <span>Total trees</span>
+              <strong>{totalTreesDisplay.toLocaleString("en-GB")}</strong>
+            </div>
             <div className="rec-kpi">
               <span>All records</span>
               <strong>{allTotal.toLocaleString("en-GB")}</strong>

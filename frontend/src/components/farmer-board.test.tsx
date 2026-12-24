@@ -100,4 +100,21 @@ describe("farmer list", () => {
     expect(screen.queryByRole("row", { name: /Aline/ })).not.toBeInTheDocument();
     expect(screen.getByRole("row", { name: /Jean Self/ })).toBeInTheDocument();
   });
+
+  it("includes forest and batch trees in farmer totals", () => {
+    const forestFarmer: Farmer = {
+      ...farmer,
+      id: "farmer-forest",
+      public_code: "FARM-3",
+      display_name: "Rwankuba Owner",
+      tree_count: 2,
+      batch_trees: 50,
+      forest_trees: 10000,
+      total_trees: 10052,
+    };
+    render(<Harness farmers={[forestFarmer]} isAdmin />);
+    expect(screen.getByRole("row", { name: /Rwankuba Owner/ })).toHaveTextContent("10,052");
+    expect(screen.getByRole("row", { name: /Rwankuba Owner/ })).toHaveTextContent("10,000 in forests");
+    expect(screen.getByText(/10,000 trees in forest stands/)).toBeInTheDocument();
+  });
 });

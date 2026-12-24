@@ -1001,15 +1001,22 @@ def list_audit(db: Session, *, page: int, page_size: int) -> tuple[list[AuditLog
 
 
 def collect_stats(db: Session, user: User | None = None) -> StatsResponse:
-    from app.services.dashboard import missing_coordinates, read_inventory, read_outcomes
+    from app.services.dashboard import (
+        missing_coordinates,
+        planting_amount,
+        read_inventory,
+        read_outcomes,
+    )
 
     inventory = read_inventory(db, user)
     outcomes = read_outcomes(db, inventory)
-    records = [*inventory.sites, *inventory.trees, *inventory.batches]
+    records = [*inventory.sites, *inventory.trees, *inventory.batches, *inventory.forests]
     return StatsResponse(
         sites=len(inventory.sites),
         trees=len(inventory.trees),
         batches=len(inventory.batches),
+        forests=len(inventory.forests),
+        total_trees=sum(planting_amount(row) for row in inventory.all_tree_records),
         events=len(outcomes.events),
         records_missing_coordinates=sum(missing_coordinates(row) for row in records),
         synthetic_records=sum(

@@ -17,6 +17,7 @@ from app.services.common import utcnow
 from app.services.dashboard import (
     filter_inventory,
     health_amounts,
+    planting_amount,
     read_inventory,
     standing_amount,
 )
@@ -83,8 +84,8 @@ def collect_live_snapshot(
     inventory = filter_inventory(all_inventory, cleaned_district, species_id)
     healthy, moderate, critical = health_amounts(inventory)
     return {
-        "standing_trees": sum(standing_amount(row) for row in inventory.plantings),
-        "recorded_trees": len(inventory.trees) + sum(row.quantity for row in inventory.batches),
+        "standing_trees": sum(standing_amount(row) for row in inventory.all_tree_records),
+        "recorded_trees": sum(planting_amount(row) for row in inventory.all_tree_records),
         "healthy_trees": healthy,
         "moderate_trees": moderate,
         "critical_trees": critical,

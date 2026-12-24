@@ -9,6 +9,7 @@ from __future__ import annotations
 import uuid
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from datetime import date, timedelta
 from urllib.parse import urlencode
 
@@ -20,6 +21,7 @@ from app.models.entities import (
     Advisory,
     Distribution,
     Farmer,
+    Forest,
     GrowthMeasurement,
     Harvest,
     IndividualTree,
@@ -57,6 +59,7 @@ from app.schemas.valuechain import (
     SpeciesTotal,
 )
 from app.services.common import utcnow
+from app.services.scoping import forest_scope
 
 MAX_DAILY_BUCKETS = 3660
 MAX_MONTHLY_BUCKETS = 1200
@@ -91,10 +94,15 @@ class Inventory:
     trees: list
     batches: list
     farmer_id: uuid.UUID | None
+    forests: list = dataclass_field(default_factory=list)
 
     @property
     def plantings(self):
         return [*self.trees, *self.batches]
+
+    @property
+    def all_tree_records(self):
+        return [*self.trees, *self.batches, *self.forests]
 
 
 def read_inventory(db: Session, user: User | None) -> Inventory:
@@ -113,7 +121,10 @@ def read_inventory(db: Session, user: User | None) -> Inventory:
                 )
             )
         )
-    return Inventory(sites, planted[0], planted[1], farmer_id)
+    forests = list(
+        db.scalars(select(Forest).where(forest_scope(user)).options(joinedload(Forest.species)))
+    )
+    return Inventory(sites, planted[0], planted[1], farmer_id, forests)
 
 
 def row_district(row) -> str | None:
@@ -124,7 +135,11 @@ def row_district(row) -> str | None:
 
 
 def planting_amount(row) -> int:
-    return row.quantity if isinstance(row, PlantingBatch) else 1
+    if isinstance(row, PlantingBatch):
+        return row.quantity
+    if isinstance(row, Forest):
+        return row.estimated_trees
+    return 1
 
 
 def standing_amount(row) -> int:
@@ -136,11 +151,11 @@ def standing_amount(row) -> int:
 def health_amounts(inventory: Inventory) -> tuple[int, int, int]:
     """Trees recorded as surviving, stressed, or dead.
 
-    Planted trees and trees with no condition stay out of this split. A batch
-    quantity counts as that many trees, using the condition on the batch.
+    Planted trees and trees with no condition stay out of this split. Batch
+    quantities and forest estimated tree counts use the condition on the record.
     """
     totals = {"surviving": 0, "stressed": 0, "dead": 0}
-    for row in inventory.plantings:
+    for row in inventory.all_tree_records:
         if row.status in totals:
             totals[row.status] += planting_amount(row)
     return totals["surviving"], totals["stressed"], totals["dead"]
@@ -156,6 +171,7 @@ def filter_inventory(
 
     trees = [row for row in inventory.trees if matches(row)]
     batches = [row for row in inventory.batches if matches(row)]
+    forests = [row for row in inventory.forests if matches(row)]
     selected_sites = {row.site_id for row in [*trees, *batches]}
     sites = [
         row
@@ -163,7 +179,7 @@ def filter_inventory(
         if (not district or (row.district or "").casefold() == district.casefold())
         and (species_id is None or row.id in selected_sites)
     ]
-    return Inventory(sites, trees, batches, inventory.farmer_id)
+    return Inventory(sites, trees, batches, inventory.farmer_id, forests)
 
 
 def targets(model, inventory: Inventory, *, include_sites: bool = False):
@@ -225,6 +241,11 @@ def survival_figures(inventory: Inventory, outcomes: Outcomes) -> tuple[int, int
         if row.id in latest:
             checked += row.quantity
             alive += min(row.quantity, latest[row.id][1])
+    for row in inventory.forests:
+        if row.status in {"surviving", "stressed", "dead"}:
+            checked += row.estimated_trees
+            if row.status in {"surviving", "stressed"}:
+                alive += row.estimated_trees
     return checked, alive, round(100 * alive / checked) if checked else None
 
 
@@ -260,6 +281,7 @@ def resolve_period(
 
 def earliest_observation(inventory: Inventory, outcomes: Outcomes) -> date:
     days = [row.planting_date for row in inventory.plantings]
+    days += [row.registered_at.date() for row in inventory.forests]
     days += [row.event_date for row in outcomes.events]
     days += [row.measured_on for row in outcomes.growth]
     days += [row.performed_on for row in outcomes.maintenance]
@@ -282,6 +304,8 @@ def series_for(
 
     for row in inventory.plantings:
         add(row.planting_date, "planted", row.quantity if isinstance(row, PlantingBatch) else 1)
+    for row in inventory.forests:
+        add(row.registered_at.date(), "planted", row.estimated_trees)
     for rows, day_field in (
         (outcomes.events, "event_date"),
         (outcomes.growth, "measured_on"),
@@ -339,7 +363,7 @@ def farmer_count(db: Session, inventory: Inventory, user: User | None, filtered:
 def species_totals(inventory: Inventory):
     totals = Counter()
     names = {}
-    for row in inventory.plantings:
+    for row in inventory.all_tree_records:
         totals[row.species_id] += planting_amount(row)
         names[row.species_id] = row.species.common_name
     return [
@@ -350,7 +374,7 @@ def species_totals(inventory: Inventory):
 
 def district_totals(inventory: Inventory):
     totals = Counter()
-    for row in inventory.plantings:
+    for row in inventory.all_tree_records:
         district = row_district(row)
         if district:
             totals[district] += planting_amount(row)
@@ -361,6 +385,9 @@ def district_totals(inventory: Inventory):
 
 
 def missing_coordinates(row) -> bool:
+    if isinstance(row, Forest):
+        has_boundary = bool(row.ring and len(row.ring) >= 3)
+        return not has_boundary and (row.latitude is None or row.longitude is None)
     return row.latitude is None or row.longitude is None
 
 
@@ -369,7 +396,7 @@ def agent_leaderboard(db: Session, inventory: Inventory, user: User) -> list[Das
     if user.role != "admin":
         return []
     grouped: dict[uuid.UUID, list] = defaultdict(list)
-    for row in inventory.plantings:
+    for row in inventory.all_tree_records:
         grouped[row.registered_by].append(row)
     if not grouped:
         return []
@@ -473,7 +500,7 @@ def _duplicate_ids(rows: list) -> set[uuid.UUID]:
     """Extra records that repeat a species at the same point, or the same site and day."""
     groups: dict[tuple, list] = defaultdict(list)
     for row in rows:
-        if isinstance(row, PlantingBatch):
+        if isinstance(row, (PlantingBatch, Forest)):
             continue
         if row.latitude is not None and row.longitude is not None:
             key = ("gps", row.species_id, round(row.latitude, 4), round(row.longitude, 4))
@@ -499,7 +526,7 @@ def collect_agent_board(
     all_inventory = read_inventory(db, user)
     inventory = filter_inventory(all_inventory, district, species_id)
     grouped: dict[uuid.UUID, list] = defaultdict(list)
-    for row in inventory.plantings:
+    for row in inventory.all_tree_records:
         grouped[row.registered_by].append(row)
 
     farmer_stmt = select(Farmer).where(
@@ -562,6 +589,10 @@ def collect_agent_board(
             village = _place_value(row, "village")
             if row_dist:
                 places[(row_dist, sector, village)] += amount
+            if isinstance(row, Forest):
+                if missing_coordinates(row):
+                    missing += 1
+                continue
             label = _place_label(row_dist, sector, village)
             title = row.species.common_name
             kind = "batch" if isinstance(row, PlantingBatch) else "tree"
@@ -634,9 +665,11 @@ def collect_agent_board(
             row.name.casefold(),
         )
     )
-    species_names = {row.species_id: row.species.common_name for row in all_inventory.plantings}
+    species_names = {
+        row.species_id: row.species.common_name for row in all_inventory.all_tree_records
+    }
     all_districts = sorted(
-        {name for row in all_inventory.plantings if (name := row_district(row))}
+        {name for row in all_inventory.all_tree_records if (name := row_district(row))}
         | {
             dist
             for dist in db.scalars(select(Farmer.district).where(Farmer.district.is_not(None)))
@@ -795,6 +828,7 @@ def collect_dashboard(
         row.data_origin == "synthetic_demo"
         for row in [
             *records,
+            *inventory.forests,
             *outcomes.events,
             *outcomes.growth,
             *outcomes.maintenance,
@@ -850,12 +884,12 @@ def collect_dashboard(
                         place=place,
                     )
                 )
-    options_species = {row.species_id: row.species.common_name for row in all_inventory.plantings}
+    options_species = {
+        row.species_id: row.species.common_name for row in all_inventory.all_tree_records
+    }
     options_districts = {row.district for row in all_inventory.sites if row.district}
     options_districts.update(
-        row.site.district
-        for row in all_inventory.plantings
-        if row.site is not None and row.site.district
+        name for row in all_inventory.all_tree_records if (name := row_district(row))
     )
     scope_label = {
         "admin": "Programme overview",
@@ -894,8 +928,8 @@ def collect_dashboard(
             ],
         ),
         summary=DashboardSummary(
-            recorded_trees=len(inventory.trees) + sum(row.quantity for row in inventory.batches),
-            standing_trees=sum(standing_amount(row) for row in inventory.plantings),
+            recorded_trees=sum(planting_amount(row) for row in inventory.all_tree_records),
+            standing_trees=sum(standing_amount(row) for row in inventory.all_tree_records),
             checked_trees=checked,
             surviving_trees=alive,
             survival_percent=survival,
@@ -997,7 +1031,7 @@ def collect_analytics(
         advisories=len(advisories),
         trees=len(inventory.trees),
         surviving_trees=alive,
-        recorded_trees=len(inventory.trees) + sum(row.quantity for row in inventory.batches),
+        recorded_trees=sum(planting_amount(row) for row in inventory.all_tree_records),
         checked_trees=checked,
         survival_percent=survival,
         sites=len(inventory.sites),
@@ -1007,6 +1041,7 @@ def collect_analytics(
             for row in [
                 *inventory.sites,
                 *inventory.plantings,
+                *inventory.forests,
                 *outcomes.events,
                 *outcomes.growth,
                 *outcomes.maintenance,

@@ -70,6 +70,12 @@ function matchingTrees(farmer: Farmer, species: string) {
     : farmer.trees;
 }
 
+function farmerTreeTotal(farmer: Farmer, species: string) {
+  if (species) return matchingTrees(farmer, species).length;
+  if (typeof farmer.total_trees === "number") return farmer.total_trees;
+  return farmer.trees.length + (farmer.batch_trees ?? 0) + (farmer.forest_trees ?? 0);
+}
+
 function healthShares(counts: number[]) {
   const total = counts.reduce((sum, count) => sum + count, 0);
   if (!total) return counts.map(() => 0);
@@ -195,6 +201,18 @@ export function FarmerBoard({
     () => scope.flatMap((farmer) => matchingTrees(farmer, species).map((tree): FarmerTree => ({ ...tree, farmer: farmer.display_name, place: placeOf(farmer) }))),
     [scope, species],
   );
+  const totalRecordedTrees = useMemo(
+    () => scope.reduce((sum, farmer) => sum + farmerTreeTotal(farmer, species), 0),
+    [scope, species],
+  );
+  const totalForestTrees = useMemo(
+    () => (species ? 0 : scope.reduce((sum, farmer) => sum + (farmer.forest_trees ?? 0), 0)),
+    [scope, species],
+  );
+  const totalBatchTrees = useMemo(
+    () => (species ? 0 : scope.reduce((sum, farmer) => sum + (farmer.batch_trees ?? 0), 0)),
+    [scope, species],
+  );
   const healthy = rows.filter((tree) => tree.status === "surviving").length;
   const moderate = rows.filter((tree) => tree.status === "stressed").length;
   const critical = rows.filter((tree) => tree.status === "dead").length;
@@ -296,7 +314,7 @@ export function FarmerBoard({
           {isAdmin ? (
             <div><span>Self-registered</span><strong>{number(scope.filter((farmer) => isSelfRegistered(farmer)).length)}</strong></div>
           ) : null}
-          <div><span>Trees recorded</span><strong>{number(rows.length)}</strong></div>
+          <div><span>Trees recorded</span><strong>{number(totalRecordedTrees)}</strong></div>
           <div><span>Healthy</span><strong>{number(healthy)}</strong></div>
           <div><span>Needs a visit</span><strong>{number(moderate)}</strong></div>
         </div>
@@ -401,7 +419,13 @@ export function FarmerBoard({
                         </td>
                       ) : null}
                       <td>
-                        {number(trees.length)}
+                        {number(farmerTreeTotal(farmer, species))}
+                        {!species && (farmer.forest_trees ?? 0) > 0 ? (
+                          <small> ({number(farmer.forest_trees ?? 0)} in forests)</small>
+                        ) : null}
+                        {!species && (farmer.batch_trees ?? 0) > 0 ? (
+                          <small> ({number(farmer.batch_trees ?? 0)} in batches)</small>
+                        ) : null}
                         {declaredHealthy != null ? <small> ({number(declaredHealthy)} declared)</small> : null}
                       </td>
                       <td>{number(trees.filter((tree) => tree.status === "surviving").length)}</td>
@@ -474,6 +498,14 @@ export function FarmerBoard({
 
       <section className="card" aria-label="Recorded trees">
         <h2>Recorded fruits &amp; trees</h2>
+        {(totalForestTrees > 0 || totalBatchTrees > 0) ? (
+          <p className="help">
+            {[
+              totalForestTrees > 0 ? `${number(totalForestTrees)} trees in forest stands` : null,
+              totalBatchTrees > 0 ? `${number(totalBatchTrees)} trees in batches` : null,
+            ].filter(Boolean).join(" · ")}
+          </p>
+        ) : null}
         {selected && (selected.species_name || selected.healthy_tree_count != null) ? (
           <p className="help">
             Profile summary:{" "}

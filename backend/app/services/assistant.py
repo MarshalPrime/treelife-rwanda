@@ -183,13 +183,15 @@ def account_brief(db: Session, user: User) -> str:
         )
 
     standing = sum(
-        planting_amount(row) for row in inventory.plantings if row.status not in {"dead", "removed"}
+        planting_amount(row)
+        for row in inventory.all_tree_records
+        if row.status not in {"dead", "removed"}
     )
-    recorded = sum(planting_amount(row) for row in inventory.plantings)
+    recorded = sum(planting_amount(row) for row in inventory.all_tree_records)
     lines.append(f"Trees standing: {standing}. Trees recorded: {recorded}.")
 
     districts = Counter()
-    for row in inventory.plantings:
+    for row in inventory.all_tree_records:
         district = row_district(row)
         if district:
             districts[district] += planting_amount(row)

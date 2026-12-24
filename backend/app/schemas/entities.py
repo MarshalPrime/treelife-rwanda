@@ -731,6 +731,8 @@ class StatsResponse(BaseModel):
     sites: int
     trees: int
     batches: int
+    forests: int = 0
+    total_trees: int = 0
     events: int
     records_missing_coordinates: int
     synthetic_records: int

@@ -9,7 +9,7 @@ import jwt
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.deps import (
@@ -24,7 +24,7 @@ from app.core.deps import (
 from app.core.security import create_access_token, decode_access_token, verify_password
 from app.db.session import SessionLocal, get_db
 from app.domain.errors import DomainError
-from app.models.entities import Farmer, User
+from app.models.entities import Farmer, Forest, PlantingBatch, User
 from app.schemas.entities import (
     AuditRead,
     BatchCreate,
@@ -694,7 +694,42 @@ def get_map(
     return result
 
 
-def _farmer(row, viewer: User) -> FarmerRead:
+def _farmer_extra_trees(
+    db: Session, rows: list[Farmer], viewer: User
+) -> tuple[dict[uuid.UUID, int], dict[uuid.UUID, int]]:
+    batch_totals: dict[uuid.UUID, int] = {}
+    farmer_ids = [row.id for row in rows]
+    if farmer_ids:
+        batch_stmt = (
+            select(PlantingBatch.farmer_id, func.coalesce(func.sum(PlantingBatch.quantity), 0))
+            .where(PlantingBatch.farmer_id.in_(farmer_ids))
+            .group_by(PlantingBatch.farmer_id)
+        )
+        if viewer.role == "field_officer":
+            batch_stmt = batch_stmt.where(PlantingBatch.registered_by == viewer.id)
+        batch_totals = {fid: int(total) for fid, total in db.execute(batch_stmt) if fid is not None}
+    forest_totals: dict[uuid.UUID, int] = {}
+    if viewer.role != "field_officer":
+        user_ids = [row.user_id for row in rows if row.user_id is not None]
+        if user_ids:
+            forest_stmt = (
+                select(Forest.registered_by, func.coalesce(func.sum(Forest.estimated_trees), 0))
+                .where(Forest.registered_by.in_(user_ids))
+                .group_by(Forest.registered_by)
+            )
+            forest_totals = {
+                uid: int(total) for uid, total in db.execute(forest_stmt) if uid is not None
+            }
+    return batch_totals, forest_totals
+
+
+def _farmer(
+    row,
+    viewer: User,
+    *,
+    batch_trees: int = 0,
+    forest_trees: int = 0,
+) -> FarmerRead:
     trees = list(row.trees)
     if viewer.role == "field_officer":
         trees = [tree for tree in trees if tree.registered_by == viewer.id]
@@ -730,6 +765,9 @@ def _farmer(row, viewer: User) -> FarmerRead:
         registered_at=row.registered_at,
         site_count=len(row.sites),
         tree_count=len(trees),
+        batch_trees=batch_trees,
+        forest_trees=forest_trees,
+        total_trees=len(trees) + batch_trees + forest_trees,
         trees=[
             FarmerTreeBrief(
                 id=tree.id,
@@ -744,6 +782,19 @@ def _farmer(row, viewer: User) -> FarmerRead:
         ],
         has_login=row.user_id is not None,
     )
+
+
+def _farmers_read(db: Session, rows: list[Farmer], viewer: User) -> list[FarmerRead]:
+    batch_totals, forest_totals = _farmer_extra_trees(db, rows, viewer)
+    return [
+        _farmer(
+            row,
+            viewer,
+            batch_trees=batch_totals.get(row.id, 0),
+            forest_trees=forest_totals.get(row.user_id, 0) if row.user_id else 0,
+        )
+        for row in rows
+    ]
 
 
 def _profile_read(name: str, source, user: User) -> ProfileRead:
@@ -883,7 +934,8 @@ async def post_farmers_import(
     created_ids = {item.id for item in created}
     loaded = [item for item in list_farmers(db) if item.id in created_ids]
     by_id = {item.id: item for item in loaded}
-    ordered = [_farmer(by_id[item.id], user) for item in created if item.id in by_id]
+    ordered_rows = [by_id[item.id] for item in created if item.id in by_id]
+    ordered = _farmers_read(db, ordered_rows, user)
     return FarmerImportResult(
         created_count=len(ordered),
         skipped_count=len(skipped),
@@ -898,7 +950,7 @@ def get_my_farmer(
 ) -> FarmerRead:
     farmer = _own_farmer(db, user)
     loaded = next(item for item in list_farmers(db) if item.id == farmer.id)
-    return _farmer(loaded, user)
+    return _farmers_read(db, [loaded], user)[0]
 
 
 @router.patch("/farmers/me", response_model=FarmerRead)
@@ -913,14 +965,14 @@ def patch_my_farmer(
         user.full_name = payload.display_name
         db.commit()
     loaded = next(item for item in list_farmers(db) if item.id == farmer.id)
-    return _farmer(loaded, user)
+    return _farmers_read(db, [loaded], user)[0]
 
 
 @router.get("/farmers", response_model=list[FarmerRead])
 def get_farmers(
     db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ) -> list[FarmerRead]:
-    return [_farmer(row, user) for row in list_farmers(db, user=user)]
+    return _farmers_read(db, list_farmers(db, user=user), user)
 
 
 @router.post("/farmers", response_model=FarmerRead, status_code=201)
@@ -933,7 +985,7 @@ def post_farmer(
     row, replay = create_farmer(db, user, payload)
     mark_created(response, replay)
     loaded = next(item for item in list_farmers(db) if item.id == row.id)
-    return _farmer(loaded, user)
+    return _farmers_read(db, [loaded], user)[0]
 
 
 @router.patch("/farmers/{farmer_id}", response_model=FarmerRead)
@@ -945,7 +997,7 @@ def patch_farmer(
 ) -> FarmerRead:
     update_farmer(db, user, farmer_id, payload)
     loaded = next(item for item in list_farmers(db) if item.id == farmer_id)
-    return _farmer(loaded, user)
+    return _farmers_read(db, [loaded], user)[0]
 
 
 @router.post("/farmers/{farmer_id}/login", response_model=UserRead, status_code=201)

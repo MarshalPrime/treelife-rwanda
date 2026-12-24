@@ -159,6 +159,9 @@ export type Farmer = {
   registered_at: string;
   site_count: number;
   tree_count: number;
+  batch_trees?: number;
+  forest_trees?: number;
+  total_trees?: number;
   trees: { id: string; public_code: string; species_common_name: string | null; category?: string | null; planting_date: string; status: string; has_coordinates: boolean }[];
   has_login: boolean;
 };
@@ -323,6 +326,8 @@ export type Stats = {
   sites: number;
   trees: number;
   batches: number;
+  forests?: number;
+  total_trees?: number;
   events: number;
   records_missing_coordinates: number;
   synthetic_records: number;

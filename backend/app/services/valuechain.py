@@ -19,6 +19,7 @@ from app.models.entities import (
     DataOrigin,
     Distribution,
     Farmer,
+    Forest,
     GrowthMeasurement,
     Harvest,
     IndividualTree,
@@ -826,6 +827,14 @@ def collect_farmer_overview(db: Session, user: User) -> FarmerOverview:
         )
         or 0
     )
+    forest_trees = int(
+        db.scalar(
+            select(func.coalesce(func.sum(Forest.estimated_trees), 0)).where(
+                Forest.registered_by == user.id
+            )
+        )
+        or 0
+    )
     surviving = (
         db.scalar(
             select(func.count())
@@ -884,6 +893,13 @@ def collect_farmer_overview(db: Session, user: User) -> FarmerOverview:
         .group_by(Species.common_name)
     ):
         counts[name] = counts.get(name, 0) + int(quantity)
+    for name, quantity in db.execute(
+        select(Species.common_name, func.coalesce(func.sum(Forest.estimated_trees), 0))
+        .join(Forest, Forest.species_id == Species.id)
+        .where(Forest.registered_by == user.id)
+        .group_by(Species.common_name)
+    ):
+        counts[name] = counts.get(name, 0) + int(quantity)
 
     plantings: list[tuple[date, FarmerPlanting]] = []
     for row, species_name, site_name in db.execute(
@@ -935,7 +951,7 @@ def collect_farmer_overview(db: Session, user: User) -> FarmerOverview:
         )
         or 0
     )
-    recorded = trees + batch_quantity
+    recorded = trees + batch_quantity + forest_trees
 
     from app.services.dashboard import read_inventory, read_outcomes, survival_figures
 
@@ -1126,6 +1142,14 @@ def collect_officer_overview(db: Session, user: User) -> OfficerOverview:
         )
         or 0
     )
+    forest_trees = int(
+        db.scalar(
+            select(func.coalesce(func.sum(Forest.estimated_trees), 0)).where(
+                Forest.registered_by == user.id
+            )
+        )
+        or 0
+    )
     surviving = (
         db.scalar(
             select(func.count())
@@ -1149,6 +1173,13 @@ def collect_officer_overview(db: Session, user: User) -> OfficerOverview:
         select(Species.common_name, func.coalesce(func.sum(PlantingBatch.quantity), 0))
         .join(PlantingBatch, PlantingBatch.species_id == Species.id)
         .where(PlantingBatch.registered_by == user.id)
+        .group_by(Species.common_name)
+    ):
+        counts[name] = counts.get(name, 0) + int(quantity)
+    for name, quantity in db.execute(
+        select(Species.common_name, func.coalesce(func.sum(Forest.estimated_trees), 0))
+        .join(Forest, Forest.species_id == Species.id)
+        .where(Forest.registered_by == user.id)
         .group_by(Species.common_name)
     ):
         counts[name] = counts.get(name, 0) + int(quantity)
@@ -1223,7 +1254,7 @@ def collect_officer_overview(db: Session, user: User) -> OfficerOverview:
         )
         or 0
     )
-    recorded = trees + batch_quantity
+    recorded = trees + batch_quantity + forest_trees
     from app.services.dashboard import read_inventory, read_outcomes, survival_figures
 
     inventory = read_inventory(db, user)
@@ -1253,6 +1284,7 @@ def collect_country_overview(db: Session) -> CountryOverview:
     """Trees by species and district. No farmer or officer names."""
     trees = db.scalar(select(func.count()).select_from(IndividualTree)) or 0
     batch_quantity = int(db.scalar(select(func.coalesce(func.sum(PlantingBatch.quantity), 0))) or 0)
+    forest_trees = int(db.scalar(select(func.coalesce(func.sum(Forest.estimated_trees), 0))) or 0)
     species: dict[str, int] = {}
     for name, count in db.execute(
         select(Species.common_name, func.count())
@@ -1263,6 +1295,12 @@ def collect_country_overview(db: Session) -> CountryOverview:
     for name, quantity in db.execute(
         select(Species.common_name, func.coalesce(func.sum(PlantingBatch.quantity), 0))
         .join(PlantingBatch, PlantingBatch.species_id == Species.id)
+        .group_by(Species.common_name)
+    ):
+        species[name] = species.get(name, 0) + int(quantity)
+    for name, quantity in db.execute(
+        select(Species.common_name, func.coalesce(func.sum(Forest.estimated_trees), 0))
+        .join(Forest, Forest.species_id == Species.id)
         .group_by(Species.common_name)
     ):
         species[name] = species.get(name, 0) + int(quantity)
@@ -1288,8 +1326,15 @@ def collect_country_overview(db: Session) -> CountryOverview:
             .group_by(PlantingSite.district)
         )
     )
+    add_district(
+        db.execute(
+            select(Forest.district, func.coalesce(func.sum(Forest.estimated_trees), 0)).group_by(
+                Forest.district
+            )
+        )
+    )
     return CountryOverview(
-        recorded_trees=trees + batch_quantity,
+        recorded_trees=trees + batch_quantity + forest_trees,
         species_counts=[
             SpeciesCount(species_common_name=name, trees=total)
             for name, total in sorted(species.items(), key=lambda item: (-item[1], item[0]))
